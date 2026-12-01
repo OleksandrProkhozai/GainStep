@@ -15,6 +15,8 @@ export default function Loading() {
             <Skeleton key={i} className="h-[196px] rounded-2xl" />
           ))}
         </div>
+        {/* "Вільне тренування" під днями програми */}
+        <Skeleton className="mt-4 h-12 w-full rounded-full sm:w-56" />
       </div>
       <div>
         <Skeleton className="mb-3 h-6 w-44" />

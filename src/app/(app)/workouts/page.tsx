@@ -7,12 +7,16 @@ import { ChooseActiveProgram } from "@/components/programs/choose-active-program
 import { ActiveWorkoutBanner } from "@/components/workouts/active-workout-banner";
 import { ProgramSwitcher } from "@/components/workouts/program-switcher";
 import { DayCard } from "@/components/workouts/day-card";
+import { EmptyWorkoutButton } from "@/components/workouts/empty-workout-button";
 import { RecentWorkouts } from "@/components/workouts/recent-workouts";
 import { WorkoutsSwitch } from "@/components/history/workouts-switch";
 import { getLocale, getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkoutsHubData } from "@/lib/workout/hub-queries";
+import { GymSwitcher } from "@/components/gyms/gym-switcher";
+import { loadGyms } from "@/lib/gyms/queries";
+import { showGyms } from "@/lib/gyms/rules";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("workouts");
@@ -29,7 +33,11 @@ export default async function WorkoutsPage() {
   const user = await getCurrentUser();
   if (!user.onboarded) redirect("/onboarding");
   const [supabase, locale, t] = await Promise.all([createClient(), getLocale(), getTranslations("workouts")]);
-  const data = await getWorkoutsHubData(supabase, user.id, locale);
+  const [data, gymCtx] = await Promise.all([
+    getWorkoutsHubData(supabase, user.id, locale),
+    loadGyms(supabase, user.id),
+  ]);
+  const manyGyms = showGyms(gymCtx.gyms);
   const blocked = data.active !== null;
 
   return (
@@ -54,7 +62,18 @@ export default async function WorkoutsPage() {
           <h2 id="start-heading" className="font-heading text-lg font-bold md:text-xl">
             {t("start")}
           </h2>
-          {data.program && <ProgramSwitcher programs={data.myPrograms} />}
+          {/* Зал: з одним залом — непомітне "+ Додати зал" під перемикачем програми,
+              з кількома — pill поруч із ним. */}
+          <div
+            className={
+              manyGyms
+                ? "flex max-w-full flex-wrap items-center justify-end gap-2"
+                : "flex max-w-full flex-col items-end gap-1"
+            }
+          >
+            {data.program && <ProgramSwitcher programs={data.myPrograms} />}
+            <GymSwitcher gyms={gymCtx.gyms} activeId={gymCtx.activeId} />
+          </div>
         </div>
 
         {data.program && data.program.days.length > 0 ? (
@@ -89,6 +108,14 @@ export default async function WorkoutsPage() {
               <LayoutGrid className="size-4" aria-hidden />
               {t("noProgram.cta")}
             </Link>
+          </div>
+        )}
+
+        {/* Вільне тренування — без програми; поки триває інше, недоступне (як і дні). */}
+        {!blocked && (
+          <div className="mt-4 flex flex-col items-center gap-1 sm:flex-row sm:gap-3">
+            <EmptyWorkoutButton variant="secondary" label={t("empty.title")} className="w-full sm:w-auto" />
+            <p className="text-center text-xs text-muted-foreground sm:text-left">{t("empty.hint")}</p>
           </div>
         )}
       </section>

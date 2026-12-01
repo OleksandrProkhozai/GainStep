@@ -22,6 +22,7 @@ import type { WorkoutInit } from "@/lib/workout/types";
 import { ScreenContext, WorkoutStoreContext, type ScreenApi } from "./context";
 import { DesktopView } from "./desktop-view";
 import { AddExerciseDialog, ConfirmDialog, NoteDialog, RemoveExerciseDialog } from "./dialogs";
+import { ChangeGymDialog } from "./gym";
 import { playRestOverSound, primeAudio, useIsDesktop, useWakeLock } from "./hooks";
 import { LocalSummary } from "./local-summary";
 import { MobileView } from "./mobile-view";
@@ -91,7 +92,11 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const [syncer] = useState(() => createSyncer(store, createClient(), savePlan, createWorkoutRow));
-  const [dialog, setDialog] = useState<null | "finish" | "discard" | "add" | "note">(null);
+  // Вільне тренування без вправ — одразу picker вправ (і після перезавантаження:
+  // Screen рендериться вже після гідратації стору).
+  const [dialog, setDialog] = useState<null | "finish" | "discard" | "add" | "note" | "empty" | "gym">(() =>
+    store.getState().exercises.length === 0 ? "add" : null,
+  );
   const [sheetOpen, setSheetOpen] = useState(false);
   /** Вправа, прибирання якої треба підтвердити (є виконані підходи). */
   const [removing, setRemoving] = useState<string | null>(null);
@@ -101,10 +106,11 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
 
   // Тренування без збереженого складу (почате до появи exercise_plan) —
   // дозаписуємо склад, щоб він пережив інший пристрій.
+  // Порожній склад (вільне тренування) не записуємо — схема вимагає ≥ 1 вправи;
+  // його запише перша додана вправа.
   useEffect(() => {
-    if (!init.planStored) store.getState().markPlanDirty();
+    if (!init.planStored && store.getState().exercises.length > 0) store.getState().markPlanDirty();
   }, [store, init.planStored]);
-
   // ── Синхронізація: кожна зміна черги → відкладена відправка;
   //    'online' і періодична повторна спроба — для офлайну.
   useEffect(() => {
@@ -294,7 +300,14 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
   );
 
   const requestFinish = useCallback(() => {
-    const open = store.getState().sets.filter((s) => !s.isCompleted).length;
+    const { sets } = store.getState();
+    // Жодного виконаного підходу — зберігати нічого: пропонуємо скасувати,
+    // а не створювати порожнє тренування в історії.
+    if (!sets.some((s) => s.isCompleted)) {
+      setDialog("empty");
+      return;
+    }
+    const open = sets.filter((s) => !s.isCompleted).length;
     if (open > 0) setDialog("finish");
     else finish();
   }, [store, finish]);
@@ -314,6 +327,7 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
         setDialog("add");
       },
       openNote: () => setDialog("note"),
+      openChangeGym: () => setDialog("gym"),
       requestRemoveExercise,
       openExercises: () => setSheetOpen(true),
       finishing,
@@ -396,6 +410,16 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
         pending={finishing}
         onConfirm={discard}
       />
+      <ConfirmDialog
+        open={dialog === "empty"}
+        onOpenChange={(o) => setDialog(o ? "empty" : null)}
+        title={t("emptyFinishDialog.title")}
+        description={t("emptyFinishDialog.text")}
+        confirmLabel={t("discardDialog.confirm")}
+        destructive
+        pending={finishing}
+        onConfirm={discard}
+      />
       <AddExerciseDialog open={dialog === "add"} onOpenChange={(o) => setDialog(o ? "add" : null)} />
       <RemoveExerciseDialog
         exercise={removingExercise}
@@ -407,6 +431,7 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
         }}
       />
       <NoteDialog open={dialog === "note"} onOpenChange={(o) => setDialog(o ? "note" : null)} />
+      <ChangeGymDialog open={dialog === "gym"} onOpenChange={(o) => setDialog(o ? "gym" : null)} />
     </ScreenContext.Provider>
   );
 }

@@ -16,6 +16,7 @@ import type { FilterOption } from "@/lib/history/queries";
 import { historyHref, QUERY_MAX, type HistoryQuery } from "@/lib/history/url";
 import { exerciseName, matchesExerciseQuery } from "@/lib/i18n/names";
 import { cn } from "@/lib/utils";
+import { gymDisplayName, showGyms, type Gym } from "@/lib/gyms/rules";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const ALL = "__all__";
@@ -23,17 +24,22 @@ const ALL = "__all__";
 const chip =
   "inline-flex h-10 max-w-full shrink-0 items-center gap-2 rounded-full border border-foreground/10 bg-card px-4 text-sm font-medium transition hover:bg-foreground/4 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none data-[active=true]:border-primary/40 data-[active=true]:text-accent-text";
 
-/** Фільтри історії: програма, вправа (з пошуком), текстовий пошук. Стан — у URL. */
+/** Фільтри історії: програма, вправа (з пошуком), зал (2+ зали), текстовий пошук. Стан — у URL. */
 export function HistoryFilters({
   query,
   programs,
   exercises,
+  gyms = [],
 }: {
   query: HistoryQuery;
   programs: FilterOption[];
   exercises: FilterOption[];
+  gyms?: Gym[];
 }) {
   const t = useTranslations("history.filters");
+  const tg = useTranslations("gyms.filter");
+  const locale = useLocale();
+  const gym = gyms.find((g) => g.id === query.gym);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -68,6 +74,29 @@ export function HistoryFilters({
       </DropdownMenu>
 
       <ExerciseFilter value={query.exercise} exercises={exercises} onChange={(id) => navigate({ exercise: id })} />
+
+      {showGyms(gyms) && (
+        <DropdownMenu>
+          <DropdownMenuTrigger className={chip} data-active={Boolean(gym)}>
+            <span className="sr-only">{tg("label")}: </span>
+            <span className="max-w-[10rem] truncate">{gym ? gymDisplayName(gym.name, locale) : tg("all")}</span>
+            <ChevronDown className="size-4 shrink-0 opacity-70" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-48">
+            <DropdownMenuRadioGroup
+              value={query.gym ?? ALL}
+              onValueChange={(v) => navigate({ gym: v === ALL ? null : v })}
+            >
+              <DropdownMenuRadioItem value={ALL}>{tg("all")}</DropdownMenuRadioItem>
+              {gyms.map((g) => (
+                <DropdownMenuRadioItem key={g.id} value={g.id}>
+                  {gymDisplayName(g.name, locale)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
 
       <SearchInput initial={query.q ?? ""} onSearch={(q) => navigate({ q: q || null })} />
     </div>

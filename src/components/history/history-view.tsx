@@ -14,6 +14,8 @@ import { HistoryCalendar } from "./history-calendar";
 import { HistoryFilters } from "./history-filters";
 import { WorkoutCard } from "./workout-card";
 import { WorkoutsSwitch } from "./workouts-switch";
+import { GymNamesProvider } from "@/components/gyms/gym-names";
+import { gymDisplayName, showGyms } from "@/lib/gyms/rules";
 
 const pillLink =
   "inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none active:scale-[0.98]";
@@ -31,85 +33,92 @@ export function HistoryView({ data, query, unit }: { data: HistoryPageData; quer
   const empty = data.weeks.length === 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1280px] space-y-5 md:space-y-6">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <h1 className="font-heading text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">
-          {tw("title")}
-        </h1>
-        <HistoryMenu month={query.month} className="ml-auto lg:hidden" />
-        <WorkoutsSwitch active="history" className="max-lg:order-last max-lg:max-w-none" />
-        <ExportButton month={query.month} className="ml-auto hidden lg:inline-flex" />
-      </header>
+    <GymNamesProvider gyms={data.gyms}>
+      <div className="mx-auto w-full max-w-[1280px] space-y-5 md:space-y-6">
+        <header className="flex flex-wrap items-center gap-x-6 gap-y-4">
+          <h1 className="font-heading text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">
+            {tw("title")}
+          </h1>
+          <HistoryMenu month={query.month} hasWorkouts={data.hasAnyWorkouts} className="ml-auto lg:hidden" />
+          <WorkoutsSwitch active="history" className="max-lg:order-last max-lg:max-w-none" />
+          <ExportButton month={query.month} hasWorkouts={data.hasAnyWorkouts} className="ml-auto hidden lg:inline-flex" />
+        </header>
 
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6">
-        <aside className="flex flex-col gap-4">
-          <HistoryCalendar query={query} today={data.today} trainingDays={data.trainingDays} />
-          <MonthSummaryCard data={data} unit={unit} className="hidden lg:block" />
-          <MonthSummaryChips data={data} unit={unit} className="lg:hidden" />
-          <RecordsCard data={data} unit={unit} className="hidden lg:flex" />
-        </aside>
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6">
+          <aside className="flex flex-col gap-4">
+            <HistoryCalendar query={query} today={data.today} trainingDays={data.trainingDays} />
+            <MonthSummaryCard data={data} unit={unit} className="hidden lg:block" />
+            <MonthSummaryChips data={data} unit={unit} className="lg:hidden" />
+            <RecordsCard data={data} unit={unit} className="hidden lg:flex" />
+          </aside>
 
-        <section aria-label={t("metaTitle")} className="flex min-w-0 flex-col gap-3.5">
-          <HistoryFilters query={query} programs={data.options.programs} exercises={data.options.exercises} />
+          <section aria-label={t("metaTitle")} className="flex min-w-0 flex-col gap-3.5">
+            <HistoryFilters
+              query={query}
+              programs={data.options.programs}
+              exercises={data.options.exercises}
+              gyms={data.gyms}
+            />
 
-          {query.day && (
-            <p className="flex items-center gap-2 text-sm">
-              <span className="text-muted-foreground">{t("calendar.filtered", { date: shortDate(query.day, locale) })}</span>
+            {query.day && (
+              <p className="flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">{t("calendar.filtered", { date: shortDate(query.day, locale) })}</span>
+                <Link
+                  href={historyHref({ ...query, day: null })}
+                  scroll={false}
+                  className="inline-flex h-8 items-center gap-1 rounded-full bg-foreground/6 px-3 text-xs font-semibold hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none"
+                >
+                  <X className="size-3.5" aria-hidden />
+                  {t("calendar.clearDay")}
+                </Link>
+              </p>
+            )}
+
+            {empty ? (
+              <EmptyState data={data} query={query} filtersOn={filtersOn} />
+            ) : (
+              data.weeks.map((week) => (
+                <section key={week.weekStart} aria-labelledby={`week-${week.weekStart}`} className="flex flex-col gap-2.5">
+                  <div className="flex items-baseline justify-between gap-3 px-1 pt-1">
+                    <h2
+                      id={`week-${week.weekStart}`}
+                      className="text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+                    >
+                      {week.kind === "earlier" ? weekRange(week.weekStart, week.weekEnd, locale) : t(`weeks.${week.kind}`)}
+                      {" · "}
+                      {t("weeks.count", { count: week.workouts.length })}
+                    </h2>
+                    {week.kind !== "earlier" && (
+                      <span className="hidden text-xs text-muted-foreground sm:inline">
+                        {weekRange(week.weekStart, week.weekEnd, locale)}
+                      </span>
+                    )}
+                  </div>
+                  <ul className="flex flex-col gap-2.5">
+                    {week.workouts.map((w) => (
+                      <li key={w.id}>
+                        <WorkoutCard workout={w} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+
+            {data.hasEarlier && (
               <Link
-                href={historyHref({ ...query, day: null })}
+                href={historyHref({ ...query, more: query.more + 1 })}
                 scroll={false}
-                className="inline-flex h-8 items-center gap-1 rounded-full bg-foreground/6 px-3 text-xs font-semibold hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none"
+                className={cn(pillLink, "mt-1 self-center border border-foreground/25 hover:bg-foreground/5")}
               >
-                <X className="size-3.5" aria-hidden />
-                {t("calendar.clearDay")}
+                <History className="size-4" aria-hidden />
+                {t("showPrevious")}
               </Link>
-            </p>
-          )}
-
-          {empty ? (
-            <EmptyState data={data} query={query} filtersOn={filtersOn} />
-          ) : (
-            data.weeks.map((week) => (
-              <section key={week.weekStart} aria-labelledby={`week-${week.weekStart}`} className="flex flex-col gap-2.5">
-                <div className="flex items-baseline justify-between gap-3 px-1 pt-1">
-                  <h2
-                    id={`week-${week.weekStart}`}
-                    className="text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase"
-                  >
-                    {week.kind === "earlier" ? weekRange(week.weekStart, week.weekEnd, locale) : t(`weeks.${week.kind}`)}
-                    {" · "}
-                    {t("weeks.count", { count: week.workouts.length })}
-                  </h2>
-                  {week.kind !== "earlier" && (
-                    <span className="hidden text-xs text-muted-foreground sm:inline">
-                      {weekRange(week.weekStart, week.weekEnd, locale)}
-                    </span>
-                  )}
-                </div>
-                <ul className="flex flex-col gap-2.5">
-                  {week.workouts.map((w) => (
-                    <li key={w.id}>
-                      <WorkoutCard workout={w} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
-
-          {data.hasEarlier && (
-            <Link
-              href={historyHref({ ...query, more: query.more + 1 })}
-              scroll={false}
-              className={cn(pillLink, "mt-1 self-center border border-foreground/25 hover:bg-foreground/5")}
-            >
-              <History className="size-4" aria-hidden />
-              {t("showPrevious")}
-            </Link>
-          )}
-        </section>
+            )}
+          </section>
+        </div>
       </div>
-    </div>
+    </GymNamesProvider>
   );
 }
 
@@ -167,6 +176,9 @@ function RecordsCard({ data, unit, className }: { data: HistoryPageData; unit: W
   const t = useTranslations("history.records");
   const locale = useLocale();
   const fmt = createWeightFormat(unit, locale);
+  // Рекорди тренажерів — з назвою залу (лише з двома і більше залами).
+  const gymNames = new Map(data.gyms.map((g) => [g.id, gymDisplayName(g.name, locale)]));
+  const gymOf = (gymId: string | null) => (showGyms(data.gyms) && gymId ? (gymNames.get(gymId) ?? null) : null);
   return (
     <section
       aria-labelledby="recent-records"
@@ -190,7 +202,10 @@ function RecordsCard({ data, unit, className }: { data: HistoryPageData; unit: W
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-[13px] leading-snug font-medium">{exerciseName(r, locale)}</span>
-                  <span className="block text-xs text-muted-foreground">{shortDate(toDayKey(r.startedAt), locale)}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {shortDate(toDayKey(r.startedAt), locale)}
+                    {gymOf(r.gymId) && ` · ${gymOf(r.gymId)}`}
+                  </span>
                 </span>
                 <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
                   {fmt.value(r.weight)} × {r.reps}

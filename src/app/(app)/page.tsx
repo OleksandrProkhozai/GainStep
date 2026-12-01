@@ -78,8 +78,9 @@ export default async function DashboardPage() {
         <StatCard
           icon={Dumbbell}
           iconClassName="rotate-45 text-accent-text"
-          value={volume.value}
-          suffix={volume.unit}
+          // Без тренувань цього тижня — "—", а не "0 кг".
+          value={data.week.volumeKg > 0 ? volume.value : "—"}
+          suffix={data.week.volumeKg > 0 ? volume.unit : undefined}
           label={t("stats.volume")}
         />
         <StatCard

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, Download, Loader2, Minus, Plus, Share, SquarePlus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import { useErrorText } from "@/components/i18n/use-error-text";
 import { PendingButton } from "@/components/programs/pending-button";
 import { promptInstall } from "@/components/pwa/install-prompt";
 import { useInstallMode } from "@/components/pwa/use-install-mode";
+import { NeedsNetworkHint } from "@/components/pwa/needs-network";
+import { useOnline } from "@/components/pwa/use-online";
 import { clearUserDeviceData } from "@/lib/offline/clear";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -41,6 +43,8 @@ import {
 import { unitLabel, type WeightUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { purgeOtherWorkouts } from "@/lib/workout/store";
+import { GymsCard } from "@/components/gyms/gyms-card";
+import type { Gym } from "@/lib/gyms/rules";
 
 export interface SettingsInitial {
   displayName: string | null;
@@ -54,6 +58,8 @@ export interface SettingsInitial {
   transitionRestEnabled: boolean;
   /** Поточна мова інтерфейсу (профіль / cookie / Accept-Language). */
   locale: Locale;
+  /** Зали користувача, активний зал і кількість тренувань кожного. */
+  gyms: { gyms: Gym[]; activeId: string | null; workoutCounts: Record<string, number> };
 }
 
 const NAME_DEBOUNCE = 800;
@@ -74,6 +80,7 @@ export function SettingsView({ initial }: { initial: SettingsInitial }) {
       <h1 className="font-heading text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">{t("title")}</h1>
       <ProfileCard initial={initial} />
       <PreferencesCard initial={initial} />
+      <GymsCard gyms={initial.gyms.gyms} activeId={initial.gyms.activeId} workoutCounts={initial.gyms.workoutCounts} />
       <InstallAppCard />
       <AccountCard email={initial.email} />
       <div className="flex justify-center pt-1 pb-2">
@@ -113,7 +120,14 @@ function useProfileSaver() {
       inFlight.current += 1;
       clearTimeout(timer.current);
       setStatus("saving");
-      const result = await updateProfile(patch);
+      let result: Awaited<ReturnType<typeof updateProfile>>;
+      try {
+        result = await updateProfile(patch);
+      } catch (error) {
+        unstable_rethrow(error);
+        // Без мережі / обрив запиту — як помилка збереження: відкат і тост.
+        result = { ok: false, error: "settingsSaveFailed" };
+      }
       inFlight.current -= 1;
       if (!result.ok) {
         rollback();
@@ -559,6 +573,7 @@ function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const inputId = useId();
   const [text, setText] = useState("");
   const [pending, startTransition] = useTransition();
+  const online = useOnline();
   const confirmed = text.trim() === CONFIRM_WORD;
 
   const close = (next: boolean) => {
@@ -569,7 +584,14 @@ function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
   const remove = () =>
     startTransition(async () => {
-      const result = await deleteAccount();
+      let result: Awaited<ReturnType<typeof deleteAccount>>;
+      try {
+        result = await deleteAccount();
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(errorText("accountDeleteFailed"));
+        return;
+      }
       if (!result.ok) {
         toast.error(errorText(result.error));
         return;
@@ -601,12 +623,13 @@ function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             className="h-12 w-full rounded-full border border-input bg-background/60 px-5 text-[15px] font-semibold tracking-wide outline-none focus-visible:border-destructive focus-visible:ring-3 focus-visible:ring-destructive/20"
           />
         </div>
+        <NeedsNetworkHint />
         <AlertDialogFooter>
           <AlertDialogCancel className={buttonVariants({ variant: "outline-pill" })}>{tc("cancel")}</AlertDialogCancel>
           <Button
             type="button"
             variant="destructive"
-            disabled={!confirmed || pending}
+            disabled={!confirmed || pending || !online}
             aria-busy={pending}
             onClick={remove}
           >

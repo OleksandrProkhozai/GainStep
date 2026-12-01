@@ -10,10 +10,6 @@
     "save": "Save",
     "discard": "Discard",
     "pr": "PR",
-    "comingSoon": {
-      "title": "Coming soon",
-      "text": "This section is under construction."
-    },
     "loading": {
       "programs": "Loading programs",
       "exercises": "Loading exercises",
@@ -70,7 +66,7 @@
       "title": "Page not found",
       "text": "It may have been deleted, or the link is wrong. Let's get you back to training.",
       "home": "Go to dashboard",
-      "programs": "My programs"
+      "workouts": "To workouts"
     },
     "photo": {
       "label": "Photo",
@@ -78,7 +74,15 @@
       "change": "Change photo",
       "reset": "Use default",
       "hint": "JPG, PNG or WebP up to 10 MB. Cropped to a square."
-    }
+    },
+    "error": {
+      "title": "Something went wrong",
+      "text": "We couldn’t load this page. Your data is safe — try again in a moment.",
+      "retry": "Try again",
+      "home": "Go to home",
+      "code": "Error code: {digest}"
+    },
+    "close": "Close"
   },
   "nav": {
     "main": "Main",
@@ -193,7 +197,16 @@
     "transitionRestRange": "Rest after exercise must be from 0:00 to 15:00",
     "workoutPlanInvalid": "Invalid workout exercise list",
     "workoutPlanSaveFailed": "Couldn’t save the workout exercise list",
-    "workoutStartFailed": "Couldn’t start the workout. Please try again."
+    "workoutStartFailed": "Couldn’t start the workout. Please try again.",
+    "gymNameRequired": "Enter a gym name",
+    "gymNameMax": "Gym name must be 40 characters or fewer",
+    "gymNameTaken": "You already have a gym with this name",
+    "gymStepRange": "Step must be between 0.5 and 50 kg",
+    "gymSaveFailed": "Couldn’t save the gym. Please try again.",
+    "gymDeleteFailed": "Couldn’t delete the gym. Please try again.",
+    "gymLastCannotDelete": "You can’t delete your last gym",
+    "gymNotFound": "Gym not found",
+    "gymsNotSetUp": "Gyms aren’t set up yet: apply the database migration."
   },
   "auth": {
     "meta": {
@@ -345,7 +358,9 @@
       },
       "empty": "Your progress will appear after the first workout",
       "emptyPeriod": "No workouts with this exercise in this period",
-      "e1rm": "Estimated 1RM"
+      "e1rm": "Estimated 1RM",
+      "emptyCta": "Start a workout",
+      "onePoint": "One more workout with this exercise — and you’ll see a trend line"
     }
   },
   "workout": {
@@ -469,6 +484,14 @@
       "title": "Remove “{name}”?",
       "text": "{count, plural, one {# completed set will be deleted.} other {# completed sets will be deleted.}}",
       "confirm": "Remove"
+    },
+    "empty": {
+      "title": "Add your first exercise",
+      "text": "Pick exercises from the library — sets, reps and rest use the defaults, and weight suggestions come from your history."
+    },
+    "emptyFinishDialog": {
+      "title": "No completed sets",
+      "text": "There’s nothing to save yet. Discard this workout, or go back and complete at least one set."
     }
   },
   "summary": {
@@ -559,6 +582,15 @@
       "discard": "Discard",
       "resume": "Resume",
       "discardText": "“{name}” and all its sets will be deleted. This can’t be undone."
+    },
+    "empty": {
+      "title": "Empty workout",
+      "subtitle": "Train without a program and add exercises as you go.",
+      "cardTitle": "Start an empty workout",
+      "text": "No program needed — add exercises during the workout. History, records and weight suggestions work as usual.",
+      "start": "Start without a program",
+      "toProgram": "Back to program days",
+      "hint": "No program — add exercises as you go"
     }
   },
   "progress": {
@@ -606,7 +638,8 @@
       "title": "Weekly volume",
       "vsLastWeek": "vs last week",
       "series": "Volume",
-      "weekOf": "Week of {date}"
+      "weekOf": "Week of {date}",
+      "empty": "No training volume in the last {weeks} weeks"
     },
     "bodyWeight": {
       "title": "Body weight",
@@ -1001,12 +1034,14 @@
         "startWeight": "Starting working weight",
         "currentWeight": "Current working weight",
         "gain": "Gain",
-        "gainPct": "Gain, %"
+        "gainPct": "Gain, %",
+        "gym": "Gym"
       },
       "yes": "yes",
       "no": "no",
       "recordMark": "🏆 Record",
-      "total": "Total"
+      "total": "Total",
+      "noWorkouts": "Nothing to export yet — finish a workout first"
     },
     "detail": {
       "metaTitle": "Workout",
@@ -1088,7 +1123,12 @@
       "text": "The workout is saved on the device and will be sent as soon as you’re back online."
     },
     "finishSynced": "Workout synced",
-    "finishDropped": "Couldn’t sync the workout — it no longer exists on the server"
+    "finishDropped": "Couldn’t sync the workout — it no longer exists on the server",
+    "needsNetwork": "Needs an internet connection",
+    "noInternet": {
+      "title": "No internet",
+      "text": "showing saved data. Saving, editing and export will be back once you’re online."
+    }
   },
   "pwa": {
     "shortcutStart": "Start workout",
@@ -1107,5 +1147,61 @@
     "updated": "Last updated: {date}",
     "privacyTitle": "Privacy Policy",
     "termsTitle": "Terms of Use"
+  },
+  "gyms": {
+    "addLink": "+ Add gym",
+    "add": "Add gym",
+    "manage": "Manage gyms",
+    "myGyms": "My gyms",
+    "switchLabel": "Gym: {name}. Change gym",
+    "activated": "Gym: {name}",
+    "stepValue": "{value} kg",
+    "dialog": {
+      "title": "New gym",
+      "name": "Name",
+      "namePlaceholder": "e.g. Sport Life",
+      "step": "Machine & cable step",
+      "custom": "Custom",
+      "customLabel": "Custom step, kg",
+      "makeActive": "Make active",
+      "hint": "Programs and exercises stay the same. Machine and cable weights are tracked separately for this gym; free weights are shared.",
+      "create": "Add gym",
+      "created": "Gym “{name}” added"
+    },
+    "settings": {
+      "title": "Gyms",
+      "active": "Active",
+      "step": "Machine & cable step: {value} kg",
+      "stepLabel": "Machine & cable step",
+      "rename": "Rename",
+      "renameLabel": "Rename “{name}”",
+      "renameTitle": "Rename gym",
+      "changeStep": "Change step",
+      "stepTitle": "Machine & cable step",
+      "stepHint": "Weight suggestions for machines and cables in this gym will move in this step.",
+      "save": "Save",
+      "saved": "Saved",
+      "delete": "Delete",
+      "deleteLabel": "Delete “{name}”",
+      "deleteTitle": "Delete “{name}”?",
+      "deleteText": "Workouts will stay in your history without a gym.",
+      "deleteTextEmpty": "There are no workouts in this gym yet.",
+      "deleted": "Gym deleted",
+      "lastHint": "You can’t delete your last gym",
+      "workouts": "{count, plural, =0 {No workouts} one {# workout} other {# workouts}}"
+    },
+    "workout": {
+      "changeGym": "Change gym",
+      "changeTitle": "Change gym",
+      "changeText": "Machine and cable suggestions will be recalculated for the new gym. Free weights won’t change.",
+      "changed": "Gym: {name}",
+      "needsNetwork": "You need a connection to change the gym",
+      "noHistory": "No history at this gym yet",
+      "elsewhere": "At “{gym}”: {result}"
+    },
+    "filter": {
+      "label": "Gym",
+      "all": "All gyms"
+    }
   }
 }

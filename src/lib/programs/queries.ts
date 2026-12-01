@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LibraryExercise } from "@/lib/exercises/catalog";
 import { loadExerciseSessions } from "@/lib/workout/queries";
+import { activeScope, EMPTY_GYMS, findGym, loadGyms } from "@/lib/gyms/queries";
+import { exerciseIncrement } from "@/lib/gyms/rules";
 import { localizedName } from "@/lib/i18n/names";
 import { getTemplateNames, templateName } from "./template-names";
 import type { Database, Enums } from "@/types/database.types";
@@ -148,8 +150,10 @@ export async function getProgramEditor(
   programId: string,
   activeProgramId: string | null,
   locale: string,
+  /** Користувач — чип Next рахується для його активного залу. */
+  userId?: string,
 ): Promise<ProgramEditorData | null> {
-  const [programRes, library, templateNames] = await Promise.all([
+  const [programRes, rawLibrary, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("programs")
       .select(
@@ -162,14 +166,21 @@ export async function getProgramEditor(
       .maybeSingle(),
     getExerciseLibrary(supabase),
     getTemplateNames(supabase),
+    userId ? loadGyms(supabase, userId) : Promise.resolve(EMPTY_GYMS),
   ]);
   if (programRes.error) throw programRes.error;
   const program = programRes.data;
   if (!program) return null;
 
+  // Активний зал: тренажери й блоки — його крок та історія.
+  const gym = findGym(gymCtx, gymCtx.activeId);
+  const stepOf = (e: { equipment: string; weightIncrement: number }) => exerciseIncrement(e, gym);
+  const library = rawLibrary.map((e) => ({ ...e, incrementKg: stepOf({ equipment: e.equipment, weightIncrement: e.incrementKg }) }));
   const sessions = await loadExerciseSessions(
     supabase,
     library.map((e) => e.id),
+    undefined,
+    activeScope(gymCtx),
   );
 
   const days = [...program.program_days].sort((a, b) => a.position - b.position);
@@ -204,7 +215,10 @@ export async function getProgramEditor(
             nameUk: pe.exercise!.name_uk,
             muscleGroup: pe.exercise!.muscle_group,
             equipment: pe.exercise!.equipment,
-            incrementKg: Number(pe.exercise!.weight_increment),
+            incrementKg: stepOf({
+              equipment: pe.exercise!.equipment,
+              weightIncrement: Number(pe.exercise!.weight_increment),
+            }),
             imagePath: pe.exercise!.image_path,
             custom: pe.exercise!.owner_id !== null,
             targetSets: pe.target_sets,

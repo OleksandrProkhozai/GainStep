@@ -20,6 +20,8 @@ import {
   type AddPlacement,
 } from "./plan";
 import type { WorkoutExercise, WorkoutInit, WorkoutSet } from "./types";
+import { gymDependent, type Gym } from "@/lib/gyms/rules";
+import type { GymExerciseUpdate } from "./queries";
 import type { WeightUnit } from "@/lib/units";
 
 /**
@@ -73,6 +75,10 @@ export interface WorkoutState {
   created: boolean;
   /** День програми — для створення рядка з черги. */
   programDayId: string | null;
+  /** Зал тренування; null — залів немає (або старий стан). */
+  gymId: string | null;
+  /** Зали користувача (назва в шапці й "Змінити зал" без мережі). */
+  gyms: Gym[];
   exercises: WorkoutExercise[];
   sets: WorkoutSet[];
   currentIndex: number;
@@ -118,6 +124,11 @@ export interface WorkoutActions {
   setSyncStatus: (status: SyncStatus) => void;
   /** Рядок у workouts створено (черга синхронізації). */
   markCreated: () => void;
+  /**
+   * Інший зал: нові історія, рекорди й крок вправ. Підходи тренажерів і
+   * блоків, яких ще не торкались, будуються заново з нової підказки.
+   */
+  applyGym: (gymId: string, updates: Record<string, GymExerciseUpdate>) => void;
 }
 
 export type WorkoutStore = ReturnType<typeof createWorkoutStore>;
@@ -152,7 +163,7 @@ export type PersistedWorkout = Pick<
   WorkoutState,
   "workoutId" | "exercises" | "sets" | "currentIndex" | "notes" | "pending"
 > &
-  Partial<Pick<WorkoutState, "meta" | "created" | "programDayId">>;
+  Partial<Pick<WorkoutState, "meta" | "created" | "programDayId" | "gymId" | "gyms">>;
 
 /**
  * Збережений стан тренування з localStorage без створення стору
@@ -184,6 +195,8 @@ export function parsePersistedWorkout(raw: string | null, workoutId: string): Pe
       meta: state.meta,
       created: state.created,
       programDayId: state.programDayId,
+      gymId: state.gymId,
+      gyms: state.gyms,
       workoutId,
       exercises: state.exercises,
       sets: state.sets,
@@ -217,6 +230,8 @@ export function initFromPersisted(state: PersistedWorkout, fallbackName: string)
     planStored: true,
     created: state.created ?? true,
     programDayId: state.programDayId ?? null,
+    gymId: state.gymId ?? null,
+    gyms: state.gyms ?? [],
   };
 }
 
@@ -267,6 +282,8 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
           meta: { name: init.name, programName: init.programName, startedAt: init.startedAt },
           created: init.created ?? true,
           programDayId: init.programDayId ?? null,
+          gymId: init.gymId ?? null,
+          gyms: init.gyms ?? [],
           exercises: init.exercises,
           sets: buildSets(init.exercises, init.savedSets, undefined, unit),
           currentIndex: 0,
@@ -459,6 +476,21 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
           setSyncStatus: (syncStatus) => set({ syncStatus }),
 
           markCreated: () => set({ created: true }),
+
+          applyGym: (gymId, updates) => {
+            const s = get();
+            const exercises = s.exercises.map((e) =>
+              updates[e.exerciseId] ? { ...e, ...updates[e.exerciseId] } : e,
+            );
+            let sets = s.sets;
+            for (const e of exercises) {
+              if (!gymDependent(e) || !updates[e.exerciseId]) continue;
+              const own = sets.filter((x) => x.exerciseId === e.exerciseId);
+              if (own.some((x) => x.tracked || x.isCompleted)) continue;
+              sets = [...sets.filter((x) => x.exerciseId !== e.exerciseId), ...initialSets(e, undefined, unit)];
+            }
+            set({ gymId, exercises, sets, expandedSetId: null });
+          },
         };
       },
       {
@@ -474,6 +506,8 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             meta: rest.meta,
             created: rest.created,
             programDayId: rest.programDayId,
+            gymId: rest.gymId,
+            gyms: rest.gyms,
             exercises: rest.exercises,
             sets: rest.sets,
             currentIndex: rest.currentIndex,

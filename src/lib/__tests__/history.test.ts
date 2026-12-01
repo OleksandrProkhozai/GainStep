@@ -325,7 +325,7 @@ describe("month helpers", () => {
       { month: "2026-11", program: "not-a-uuid", q: "  жим ", day: "2026-10-05", more: "99" },
       "2026-12",
     );
-    expect(q).toEqual({ month: "2026-11", more: 24, program: null, exercise: null, q: "жим", day: null });
+    expect(q).toEqual({ month: "2026-11", more: 24, program: null, exercise: null, q: "жим", day: null, gym: null });
     expect(parseHistoryQuery({}, "2026-12").month).toBe("2026-12");
     expect(historyHref({ month: "2026-11", day: "2026-11-19", q: "жим" })).toBe(
       "/workouts/history?month=2026-11&q=%D0%B6%D0%B8%D0%BC&day=2026-11-19",

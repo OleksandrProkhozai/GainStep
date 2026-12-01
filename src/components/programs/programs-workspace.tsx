@@ -32,15 +32,17 @@ export async function ProgramsWorkspace({
   const list = await getProgramsList(supabase, user.id, locale);
   const editorId = selectedId ?? list.activeProgramId;
   const editor = editorId
-    ? await getProgramEditor(supabase, editorId, list.activeProgramId, locale)
+    ? await getProgramEditor(supabase, editorId, list.activeProgramId, locale, user.id)
     : null;
   if (selectedId && !editor) notFound();
+  // Один h1 на сторінку: з відкритою програмою h1 — її назва в редакторі.
+  const Title = selectedId ? "p" : "h1";
 
   return (
     <ActiveProgramProvider activeId={list.activeProgramId}>
       <div className="mx-auto w-full max-w-[1280px] space-y-5">
         <header className={cn("space-y-4", selectedId && "max-lg:hidden")}>
-          <h1 className="font-heading text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">{t("title")}</h1>
+          <Title className="font-heading text-[26px] leading-tight font-extrabold tracking-tight md:text-[32px]">{t("title")}</Title>
           <SectionSwitch active="programs" />
         </header>
 

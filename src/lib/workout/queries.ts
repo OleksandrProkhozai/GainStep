@@ -2,13 +2,25 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DELOAD_SESSIONS, historyBest, withCompletedSets, type PersonalBest, type Session } from "@/lib/progression";
 import type { Database } from "@/types/database.types";
 import { getTemplateNames, templateName } from "@/lib/programs/template-names";
-import { groupSessionRows } from "./history";
+import { findGym, loadGyms, type GymContext } from "@/lib/gyms/queries";
+import {
+  exerciseIncrement,
+  gymDependent,
+  gymScope,
+  inGymScope,
+  resolveGymId,
+  sessionsForGym,
+  type Gym,
+  type GymScope,
+} from "@/lib/gyms/rules";
+import { groupSessionRows, type SessionRow } from "./history";
 import { parsePlan } from "./plan";
 import type { ExerciseSession } from "./records";
 import {
   ADDED_EXERCISE_DEFAULTS,
   type Equipment,
   type MuscleGroup,
+  type OtherGymHint,
   type SavedSet,
   type WorkoutExercise,
   type WorkoutInit,
@@ -24,7 +36,12 @@ const RECENT_SESSIONS = DELOAD_SESSIONS;
 /** Верхня межа рядків історії (рекорди рахуються в цих межах). */
 const HISTORY_ROWS_LIMIT = 5000;
 
-export type ExerciseHistory = { history: Session[]; best: PersonalBest | null };
+export type ExerciseHistory = {
+  history: Session[];
+  best: PersonalBest | null;
+  /** Тренажер без історії в цьому залі — останнє тренування в іншому (орієнтир). */
+  elsewhere?: OtherGymHint | null;
+};
 
 /** Зріз історії «на момент» тренування (для підсумку старого тренування). */
 export type HistoryCutoff = {
@@ -34,23 +51,30 @@ export type HistoryCutoff = {
   excludeWorkoutId?: string;
 };
 
+/** Сесії вправ + обладнання кожної вправи (для правил залів). */
+export interface SessionData {
+  sessions: Map<string, ExerciseSession[]>;
+  equipment: Map<string, string>;
+}
+
 /**
- * Завершені тренування кожної вправи з набору — одним запитом (без N+1).
- * Працює і з серверним, і з браузерним клієнтом: доступ до чужих тренувань
- * відсікає RLS. Тренування — від найновішого, підходи — за номером.
+ * Завершені тренування кожної вправи з набору — одним запитом (без N+1),
+ * разом із залом тренування й обладнанням вправи. Працює і з серверним,
+ * і з браузерним клієнтом: доступ до чужих тренувань відсікає RLS.
+ * Тренування — від найновішого, підходи — за номером.
  * `cutoff` — лише історія ДО заданого тренування (екран підсумку).
  */
-export async function loadExerciseSessions(
+export async function loadSessionData(
   supabase: Client,
   exerciseIds: string[],
   cutoff?: HistoryCutoff,
-): Promise<Map<string, ExerciseSession[]>> {
-  if (exerciseIds.length === 0) return new Map();
+): Promise<SessionData> {
+  if (exerciseIds.length === 0) return { sessions: new Map(), equipment: new Map() };
 
   let query = supabase
     .from("workout_sets")
     .select(
-      "exercise_id, workout_id, set_number, weight, reps, is_completed, workouts!inner ( started_at, status )",
+      "exercise_id, workout_id, set_number, weight, reps, is_completed, workouts!inner ( started_at, status, gym_id ), exercise:exercises ( equipment )",
     )
     .in("exercise_id", exerciseIds)
     .eq("workouts.status", "completed");
@@ -63,17 +87,46 @@ export async function loadExerciseSessions(
     .limit(HISTORY_ROWS_LIMIT);
   if (error) throw error;
 
-  return groupSessionRows(
-    data.map((row) => ({
+  const equipment = new Map<string, string>();
+  const rows: SessionRow[] = data.map((row) => {
+    if (row.exercise) equipment.set(row.exercise_id, row.exercise.equipment);
+    return {
       exerciseId: row.exercise_id,
       workoutId: row.workout_id,
       startedAt: row.workouts.started_at,
+      gymId: row.workouts.gym_id,
       setNumber: row.set_number,
       weight: Number(row.weight),
       reps: row.reps,
       isCompleted: row.is_completed,
-    })),
-  );
+    };
+  });
+  return { sessions: groupSessionRows(rows), equipment };
+}
+
+/** Сесії лише поточного залу: тренажери й блоки — фільтр, інші — усі зали. */
+export function scopeSessions(data: SessionData, scope: GymScope | null | undefined): Map<string, ExerciseSession[]> {
+  if (!scope) return data.sessions;
+  const result = new Map<string, ExerciseSession[]>();
+  for (const [exerciseId, list] of data.sessions) {
+    const scoped = sessionsForGym(list, data.equipment.get(exerciseId), scope);
+    if (scoped.length > 0) result.set(exerciseId, scoped);
+  }
+  return result;
+}
+
+/**
+ * Завершені тренування кожної вправи з набору. `scope` — зал: для
+ * тренажерів і блоків лишаються тренування лише цього залу (gym_id = null
+ * — перший зал), вільні ваги — з усіх залів. Без scope — усі зали.
+ */
+export async function loadExerciseSessions(
+  supabase: Client,
+  exerciseIds: string[],
+  cutoff?: HistoryCutoff,
+  scope?: GymScope | null,
+): Promise<Map<string, ExerciseSession[]>> {
+  return scopeSessions(await loadSessionData(supabase, exerciseIds, cutoff), scope);
 }
 
 /**
@@ -82,13 +135,31 @@ export async function loadExerciseSessions(
  * тренування, де вправу пропустили (жодного виконаного підходу), відкидаються
  * ДО обрізання до двох, а невиконані підходи — прибираються ("Минулого разу").
  */
-export function toExerciseHistory(sessions: Map<string, ExerciseSession[]>) {
+export function toExerciseHistory(
+  sessions: Map<string, ExerciseSession[]>,
+  /** Обладнання вправ — потрібне лише разом зі scope. */
+  equipment?: ReadonlyMap<string, string>,
+  /** Зал: тренажери й блоки — лише його тренування (gyms/rules.ts). */
+  scope?: GymScope | null,
+) {
   const result = new Map<string, ExerciseHistory>();
-  for (const [exerciseId, list] of sessions) {
-    result.set(exerciseId, {
-      history: withCompletedSets(list).slice(0, RECENT_SESSIONS),
-      best: historyBest(list),
-    });
+  for (const [exerciseId, all] of sessions) {
+    const eq = equipment?.get(exerciseId);
+    const list = sessionsForGym(all, eq, scope);
+    const history = withCompletedSets(list).slice(0, RECENT_SESSIONS);
+    let elsewhere: OtherGymHint | null = null;
+    // Тренажер без історії в цьому залі — останнє тренування деінде як орієнтир.
+    if (scope && gymDependent(eq) && history.length === 0) {
+      // Сесії — від найновішої: перша з виконаним підходом в іншому залі.
+      const last = all.find((s) => !inGymScope(s, eq, scope) && s.sets.some((x) => x.isCompleted));
+      if (last) {
+        elsewhere = {
+          gymId: resolveGymId(last.gymId, scope.defaultGymId),
+          sets: last.sets.filter((x) => x.isCompleted),
+        };
+      }
+    }
+    result.set(exerciseId, { history, best: historyBest(list), elsewhere });
   }
   return result;
 }
@@ -101,8 +172,11 @@ export async function loadExerciseHistory(
   supabase: Client,
   exerciseIds: string[],
   cutoff?: HistoryCutoff,
+  /** Зал: тренажери й блоки — лише його історія (gyms/rules.ts). */
+  scope?: GymScope | null,
 ): Promise<Map<string, ExerciseHistory>> {
-  return toExerciseHistory(await loadExerciseSessions(supabase, exerciseIds, cutoff));
+  const data = await loadSessionData(supabase, exerciseIds, cutoff);
+  return toExerciseHistory(data.sessions, data.equipment, scope);
 }
 
 type ExerciseRow = {
@@ -123,6 +197,8 @@ export function toWorkoutExercise(
   params: Pick<WorkoutExercise, "targetSets" | "repMin" | "repMax" | "restSeconds"> &
     Partial<Pick<WorkoutExercise, "transitionRestSeconds" | "source">>,
   history?: ExerciseHistory,
+  /** Зал тренування: крок тренажерів і блоків — gyms.machine_increment. */
+  gym?: Pick<Gym, "machineIncrement"> | null,
 ): WorkoutExercise {
   return {
     exerciseId: exercise.id,
@@ -130,7 +206,10 @@ export function toWorkoutExercise(
     nameUk: exercise.name_uk,
     muscleGroup: exercise.muscle_group,
     equipment: exercise.equipment,
-    increment: Number(exercise.weight_increment),
+    increment: exerciseIncrement(
+      { equipment: exercise.equipment, weightIncrement: Number(exercise.weight_increment) },
+      gym,
+    ),
     imagePath: exercise.image_path,
     custom: exercise.owner_id !== null,
     isCompound: exercise.is_compound,
@@ -138,6 +217,7 @@ export function toWorkoutExercise(
     ...params,
     history: history?.history ?? [],
     best: history?.best ?? null,
+    otherGym: history?.elsewhere ?? null,
   };
 }
 
@@ -156,6 +236,10 @@ export interface OfflineKit {
   programId: string;
   programName: string;
   days: OfflineKitDay[];
+  /** Активний зал на момент збирання: історія й крок тренажерів — для нього. */
+  gymId?: string | null;
+  /** Зали користувача (назви й кроки для екрана тренування без мережі). */
+  gyms?: Gym[];
   /** Коли зібрано, ISO. */
   loadedAt: string;
 }
@@ -169,7 +253,7 @@ export async function loadOfflineKit(
   userId: string,
   locale = "en",
 ): Promise<OfflineKit | null> {
-  const [profileRes, templateNames] = await Promise.all([
+  const [profileRes, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("profiles")
       .select(
@@ -183,6 +267,7 @@ export async function loadOfflineKit(
       .eq("id", userId)
       .maybeSingle(),
     getTemplateNames(supabase),
+    loadGyms(supabase, userId),
   ]);
   if (profileRes.error) throw profileRes.error;
   const program = profileRes.data?.program;
@@ -191,11 +276,15 @@ export async function loadOfflineKit(
   const days = [...program.program_days].sort((a, b) => a.position - b.position);
   const exerciseIds = new Set<string>();
   for (const d of days) for (const pe of d.program_exercises) if (pe.exercise) exerciseIds.add(pe.exercise.id);
-  const history = await loadExerciseHistory(supabase, [...exerciseIds]);
+  const scope = gymScope(gymCtx.gyms, gymCtx.activeId);
+  const gym = findGym(gymCtx, gymCtx.activeId);
+  const history = await loadExerciseHistory(supabase, [...exerciseIds], undefined, scope);
 
   return {
     programId: program.id,
     programName: templateName(program.name, templateNames, locale),
+    gymId: scope?.gymId ?? null,
+    gyms: gymCtx.gyms,
     loadedAt: new Date().toISOString(),
     days: days.map((d) => {
       const seen = new Set<string>();
@@ -215,6 +304,7 @@ export async function loadOfflineKit(
               source: "program",
             },
             history.get(pe.exercise.id),
+            gym,
           ),
         );
       }
@@ -241,11 +331,11 @@ export async function loadWorkout(
   /** Мова стандартних назв шаблонів (назва тренування, програми). */
   locale = "en",
 ): Promise<LoadWorkoutResult> {
-  const [workoutRes, setsRes, templateNames] = await Promise.all([
+  const [workoutRes, setsRes, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("workouts")
       .select(
-        `id, name, status, started_at, notes, exercise_plan,
+        `id, name, status, started_at, notes, exercise_plan, gym_id,
          program_day:program_days (
            name,
            program:programs ( name ),
@@ -266,6 +356,7 @@ export async function loadWorkout(
       .order("exercise_position")
       .order("set_number"),
     getTemplateNames(supabase),
+    loadGyms(supabase, userId),
   ]);
   if (workoutRes.error) throw workoutRes.error;
   if (setsRes.error) throw setsRes.error;
@@ -274,6 +365,9 @@ export async function loadWorkout(
   if (!workout) return { kind: "not-found" };
   if (workout.status === "completed") return { kind: "completed" };
   const programName = workout.program_day?.program?.name;
+  // Зал тренування (null → перший): історія тренажерів і їхній крок — для нього.
+  const scope = gymScope(gymCtx.gyms, workout.gym_id);
+  const gym = findGym(gymCtx, scope?.gymId);
 
   // Склад тренування: workouts.exercise_plan (додані / прибрані вправи), а для
   // старих тренувань без нього — вправи дня (за position). В обох випадках
@@ -339,7 +433,7 @@ export async function loadWorkout(
   const missing = [...seen].filter((id) => !rows.has(id));
 
   const [history, missingRes] = await Promise.all([
-    loadExerciseHistory(supabase, [...seen]),
+    loadExerciseHistory(supabase, [...seen], undefined, scope),
     missing.length > 0
       ? supabase.from("exercises").select(EXERCISE_COLUMNS).in("id", missing)
       : Promise.resolve({ data: [] as ExerciseRow[], error: null }),
@@ -371,10 +465,47 @@ export async function loadWorkout(
       startedAt: workout.started_at,
       notes: workout.notes ?? "",
       exercises: ordered.map((o) =>
-        toWorkoutExercise(o.exercise, o.params, history.get(o.exercise.id)),
+        toWorkoutExercise(o.exercise, o.params, history.get(o.exercise.id), gym),
       ),
       savedSets,
       planStored: plan !== null,
+      gymId: scope?.gymId ?? null,
+      gyms: gymCtx.gyms,
     },
   };
+}
+
+/** Що змінюється у вправи тренування при зміні залу. */
+export type GymExerciseUpdate = Pick<WorkoutExercise, "increment" | "history" | "best" | "otherGym">;
+
+/**
+ * "Змінити зал" на екрані тренування: історія, рекорди і крок вправ для
+ * іншого залу. Перераховуються лише тренажери й блоки — вільні ваги від
+ * залу не залежать, але повертаються теж (однаково для всіх залів).
+ */
+export async function loadExercisesForGym(
+  supabase: Client,
+  ctx: GymContext,
+  exerciseIds: string[],
+  gymId: string,
+): Promise<Record<string, GymExerciseUpdate>> {
+  if (exerciseIds.length === 0) return {};
+  const scope = gymScope(ctx.gyms, gymId);
+  const gym = findGym(ctx, scope?.gymId);
+  const [rowsRes, history] = await Promise.all([
+    supabase.from("exercises").select("id, equipment, weight_increment").in("id", exerciseIds),
+    loadExerciseHistory(supabase, exerciseIds, undefined, scope),
+  ]);
+  if (rowsRes.error) throw rowsRes.error;
+  const result: Record<string, GymExerciseUpdate> = {};
+  for (const row of rowsRes.data) {
+    const h = history.get(row.id);
+    result[row.id] = {
+      increment: exerciseIncrement({ equipment: row.equipment, weightIncrement: Number(row.weight_increment) }, gym),
+      history: h?.history ?? [],
+      best: h?.best ?? null,
+      otherGym: h?.elsewhere ?? null,
+    };
+  }
+  return result;
 }

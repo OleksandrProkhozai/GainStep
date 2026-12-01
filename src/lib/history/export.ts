@@ -29,6 +29,8 @@ export interface ExportLabels {
     record: string;
     completed: string;
     notes: string;
+    /** Колонка "Зал" (лише з двома і більше залами). */
+    gym?: string;
   };
   workouts: {
     date: string;
@@ -40,6 +42,7 @@ export interface ExportLabels {
     heaviest: string;
     records: string;
     notes: string;
+    gym?: string;
   };
   records: { exercise: string; result: string; e1rm: string; date: string };
   exercises: {
@@ -126,9 +129,21 @@ interface ExerciseProgress {
  */
 export function buildExportRows(
   workouts: readonly HistoryWorkout[],
-  opts: { unit: WeightUnit; locale: string; labels: ExportLabels },
+  opts: {
+    unit: WeightUnit;
+    locale: string;
+    labels: ExportLabels;
+    /**
+     * Назва залу тренування — колонка "Зал" останньою в "Журналі" і
+     * "Тренуваннях". Без неї (один зал) колонки немає.
+     */
+    gymName?: (gymId: string | null | undefined) => string | null;
+  },
 ): ExportSheets {
-  const { unit, locale, labels: L } = opts;
+  const { unit, locale, labels: L, gymName } = opts;
+  /** Комірка "Зал" у кінці рядка (або нічого). */
+  const gymCell = (w: HistoryWorkout): Row => (gymName ? [gymName(w.gymId)] : []);
+  const gymHeader = (label: string | undefined): Row => (gymName ? [label ?? ""] : []);
   const u = unitLabel(unit, locale);
   const oldestFirst = [...workouts].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const newestFirst = [...oldestFirst].reverse();
@@ -150,6 +165,7 @@ export function buildExportRows(
       J.record,
       J.completed,
       J.notes,
+      ...gymHeader(J.gym),
     ],
   ];
   const journalStyle: JournalRowStyle[] = [];
@@ -178,6 +194,7 @@ export function buildExportRows(
           s.isPR ? L.recordMark : null,
           s.isCompleted ? L.yes : L.no,
           first ? w.notes || null : null,
+          ...gymCell(w),
         ]);
         journalStyle.push({
           firstOfWorkout: first,
@@ -223,6 +240,7 @@ export function buildExportRows(
       `${W.heaviest}, ${u}`,
       W.records,
       W.notes,
+      ...gymHeader(W.gym),
     ],
   ];
   const recordRows: Row[] = [[L.records.exercise, L.records.result, `${L.records.e1rm}, ${u}`, L.records.date]];
@@ -240,6 +258,7 @@ export function buildExportRows(
       doneWeights.length > 0 ? weightIn(Math.max(...doneWeights), unit) : null,
       w.prCount,
       w.notes || null,
+      ...gymCell(w),
     ]);
 
     for (const ex of w.exercises) {

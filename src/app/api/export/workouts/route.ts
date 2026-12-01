@@ -7,6 +7,8 @@ import { monthBounds, monthOf, parseDayParam } from "@/lib/history/month";
 import { loadHistoryWorkouts } from "@/lib/history/queries";
 import { buildWorkbook, XLSX_TYPE } from "@/lib/history/xlsx";
 import { createClient } from "@/lib/supabase/server";
+import { loadGyms } from "@/lib/gyms/queries";
+import { gymDisplayName, resolveGymId, showGyms } from "@/lib/gyms/rules";
 
 /**
  * GET /api/export/workouts?from=YYYY-MM-DD&to=YYYY-MM-DD → .xlsx.
@@ -36,7 +38,14 @@ export async function GET(request: Request) {
   const today = toDayKey(new Date());
   const last = to ?? today;
   try {
-    const { workouts } = await loadHistoryWorkouts(supabase, session.id, { first: from, last }, locale);
+    const gymCtx = await loadGyms(supabase, session.id);
+    const { workouts } = await loadHistoryWorkouts(supabase, session.id, { first: from, last }, locale, gymCtx);
+    // Колонка "Зал" — лише з двома і більше залами; без залу → перший зал.
+    const gymNames = new Map(gymCtx.gyms.map((g) => [g.id, gymDisplayName(g.name, locale)]));
+    const firstGymId = gymCtx.gyms[0]?.id ?? null;
+    const gymName = showGyms(gymCtx.gyms)
+      ? (gymId: string | null | undefined) => gymNames.get(resolveGymId(gymId, firstGymId) ?? "") ?? null
+      : undefined;
 
     const sheets = buildExportRows(workouts, {
       unit: session.unit,
@@ -56,6 +65,7 @@ export async function GET(request: Request) {
           record: t("columns.record"),
           completed: t("columns.completed"),
           notes: t("columns.workoutNotes"),
+          gym: t("columns.gym"),
         },
         workouts: {
           date: t("columns.date"),
@@ -67,6 +77,7 @@ export async function GET(request: Request) {
           heaviest: t("columns.heaviest"),
           records: t("columns.records"),
           notes: t("columns.notes"),
+          gym: t("columns.gym"),
         },
         records: {
           exercise: t("columns.exercise"),
@@ -92,6 +103,7 @@ export async function GET(request: Request) {
         muscle: (group) => (tm.has(group as never) ? tm(group as never) : group),
         equipment: (eq) => (te.has(eq as never) ? te(eq as never) : eq),
       },
+      gymName,
     });
 
     const buffer = await buildWorkbook(

@@ -6,7 +6,9 @@ import { epley1RM, sessionVolume } from "@/lib/metrics";
 import { isPureBodyweight, suggestNextWeight, type Suggestion } from "@/lib/progression";
 import { progressionIncrementKg, type WeightUnit } from "@/lib/units";
 import { listMyPrograms } from "@/lib/programs/active";
-import { loadExerciseSessions } from "@/lib/workout/queries";
+import { loadSessionData, scopeSessions } from "@/lib/workout/queries";
+import { activeScope, findGym, loadGyms } from "@/lib/gyms/queries";
+import { exerciseIncrement, splitByGym, type GymScope } from "@/lib/gyms/rules";
 import { countPRExercisesInWorkouts, type ExerciseSession } from "@/lib/workout/records";
 import type { Database } from "@/types/database.types";
 
@@ -67,7 +69,7 @@ export async function getDashboardData(
   /** Одиниці користувача — крок прогресії (lb: 5 lb). */
   unit: WeightUnit = "kg",
 ): Promise<DashboardData> {
-  const [profileRes, workoutsRes, activeRes, templateNames, myPrograms] = await Promise.all([
+  const [profileRes, workoutsRes, activeRes, templateNames, myPrograms, gymCtx] = await Promise.all([
     supabase
       .from("profiles")
       .select(
@@ -98,7 +100,11 @@ export async function getDashboardData(
       .maybeSingle(),
     getTemplateNames(supabase),
     listMyPrograms(supabase, userId),
+    loadGyms(supabase, userId),
   ]);
+  // Підказки — для активного залу (тренажери й блоки рахуються окремо).
+  const scope = activeScope(gymCtx);
+  const gym = findGym(gymCtx, gymCtx.activeId);
   if (profileRes.error) throw profileRes.error;
   // Стандартні назви копій шаблонів і тренувань — мовою інтерфейсу.
   const tn = (name: string) => templateName(name, templateNames, locale);
@@ -141,8 +147,8 @@ export async function getDashboardData(
         ...todayExercises.map((pe) => pe.exercise_id),
         ...weekSets.map((s) => s.exercise_id),
       ]);
-      const sessions = await loadExerciseSessions(supabase, [...ids]);
-      return { weekSets, sessions };
+      const data = await loadSessionData(supabase, [...ids]);
+      return { weekSets, data };
     }),
     firstExercise
       ? getProgressPoints(supabase, firstExercise.exercise_id, progressSince).then(
@@ -164,7 +170,10 @@ export async function getDashboardData(
     week: {
       volumeKg: sessionVolume(weekData.weekSets),
       workouts: thisWeekIds.length,
-      prs: countPRExercisesInWorkouts(weekData.sessions.values(), new Set(thisWeekIds)),
+      prs: countPRExercisesInWorkouts(
+        perGymSessions(weekData.data.sessions, weekData.data.equipment, scope),
+        new Set(thisWeekIds),
+      ),
     },
     smartProgression: buildSmartProgression(
       todayExercises.map((pe) => ({
@@ -174,15 +183,34 @@ export async function getDashboardData(
         repMin: pe.rep_min,
         repMax: pe.rep_max,
         targetSets: pe.target_sets,
-        increment: Number(pe.exercises?.weight_increment ?? 2.5),
+        increment: exerciseIncrement(
+          { equipment: pe.exercises?.equipment, weightIncrement: Number(pe.exercises?.weight_increment ?? 2.5) },
+          gym,
+        ),
         equipment: pe.exercises?.equipment,
       })),
-      weekData.sessions,
+      scopeSessions(weekData.data, scope),
       unit,
     ),
     streakWeeks,
     progress,
   };
+}
+
+/**
+ * Історії для підрахунку рекордів: вільні ваги — одна на вправу,
+ * тренажери й блоки — окремо по кожному залу (рекорд у залі — відносно
+ * історії цього залу).
+ */
+function perGymSessions(
+  sessions: Map<string, ExerciseSession[]>,
+  equipment: ReadonlyMap<string, string>,
+  scope: GymScope | null,
+): ExerciseSession[][] {
+  if (!scope) return [...sessions.values()];
+  return [...sessions.entries()].flatMap(([id, list]) =>
+    splitByGym(list, equipment.get(id), scope.defaultGymId).map((g) => g.sessions),
+  );
 }
 
 /**

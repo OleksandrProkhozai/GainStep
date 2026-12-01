@@ -14,6 +14,8 @@ export interface CreateWorkoutInput {
   programDayId: string | null;
   name: string;
   startedAt: string;
+  /** Зал тренування (активний на момент старту); null — залів немає. */
+  gymId?: string | null;
 }
 
 /** Створення рядка workouts (server action createWorkout, ідемпотентно за id). Помилка — throw. */
@@ -95,8 +97,8 @@ export function createSyncer(
       store.getState().setSyncStatus("saving");
       try {
         if (!store.getState().created) {
-          const { workoutId, programDayId, meta } = store.getState();
-          await createRow({ id: workoutId, programDayId, name: meta.name, startedAt: meta.startedAt });
+          const { workoutId, programDayId, meta, gymId } = store.getState();
+          await createRow({ id: workoutId, programDayId, name: meta.name, startedAt: meta.startedAt, gymId });
           store.getState().markCreated();
         }
         for (const id of ids) {

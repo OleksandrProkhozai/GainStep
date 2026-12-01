@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { ArrowLeft, Check, Loader2, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ExerciseThumb } from "@/components/exercises/exercise-thumb";
 import { useErrorText } from "@/components/i18n/use-error-text";
 import { useWeightFormat } from "@/components/i18n/use-format";
+import { NeedsNetworkHint } from "@/components/pwa/needs-network";
+import { useOnline } from "@/components/pwa/use-online";
 import { toDayKey, toTimeKey, zonedTimeToISO } from "@/lib/dates";
 import { saveWorkoutEdits } from "@/lib/history/actions";
 import type { HistoryWorkout } from "@/lib/history/derive";
@@ -60,6 +62,7 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
   const fmt = useWeightFormat();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const online = useOnline();
 
   const initial = useMemo(() => initialDraft(workout, fmt.unit, locale), [workout, fmt.unit, locale]);
   const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
@@ -130,7 +133,14 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
     }
     const value = parsed.value;
     startTransition(async () => {
-      const result = await saveWorkoutEdits({ workoutId: workout.id, ...value, startedAt: startedAt! });
+      let result: Awaited<ReturnType<typeof saveWorkoutEdits>>;
+      try {
+        result = await saveWorkoutEdits({ workoutId: workout.id, ...value, startedAt: startedAt! });
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(errorText("workoutSaveFailed"));
+        return;
+      }
       if (!result.ok) {
         toast.error(errorText(result.error));
         return;
@@ -319,6 +329,7 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 bg-linear-to-t from-background from-75% to-background/0 px-[max(1rem,env(safe-area-inset-left))] pt-6 pb-3 md:sticky md:bottom-4 md:mt-5 md:bg-none md:p-0">
+        <NeedsNetworkHint className="mx-auto mb-2 max-w-3xl justify-center md:justify-end" />
         <div className="mx-auto flex max-w-3xl gap-2.5 md:justify-end">
           <Link
             href={`/workouts/${workout.id}`}
@@ -328,7 +339,7 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
           </Link>
           <button
             type="submit"
-            disabled={pending || !dirty}
+            disabled={pending || !dirty || !online}
             aria-busy={pending}
             className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-8 text-sm font-bold text-primary-foreground transition hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none active:scale-[0.98] disabled:opacity-50 md:flex-none"
           >

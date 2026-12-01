@@ -6,6 +6,7 @@
 
 import { addDays, startOfWeek, toDayKey } from "@/lib/dates";
 import { cleanFloat, epley1RM, setVolume } from "@/lib/metrics";
+import { gymDependent } from "@/lib/gyms/rules";
 
 /** Виконаний підхід завершеного тренування. */
 export interface ProgressSet {
@@ -18,6 +19,10 @@ export interface ProgressSet {
   startedAt: string;
   weight: number;
   reps: number;
+  /** Обладнання вправи: тренажери й блоки рахуються окремо по залах. */
+  equipment?: string;
+  /** Зал тренування (уже з урахуванням gym_id = null → перший зал). */
+  gymId?: string | null;
 }
 
 export type WeightChange = "increase" | "deload";
@@ -41,8 +46,13 @@ export interface ExerciseHistory {
   name: string;
   /** Група м'язів — для мініатюри в селекторі вправи. */
   muscleGroup?: string;
-  /** Від найстарішого до найновішого. */
+  /** Від найстарішого до найновішого (усі зали). */
   sessions: ExerciseSession[];
+  /**
+   * Тренажери й блоки: історія окремо в кожному залі (графік з
+   * перемикачем залу). Для вільних ваг — немає.
+   */
+  gyms?: { gymId: string; sessions: ExerciseSession[] }[];
 }
 
 export interface PersonalRecord {
@@ -53,6 +63,8 @@ export interface PersonalRecord {
   e1rm: number;
   /** Коли рекорд встановлено вперше, мс від епохи. */
   t: number;
+  /** Зал рекорду — лише для тренажерів і блоків. */
+  gymId?: string | null;
 }
 
 export interface WeekVolume {
@@ -69,19 +81,24 @@ export interface WeekVolume {
 export function buildExerciseHistories(sets: readonly ProgressSet[]): ExerciseHistory[] {
   const byExercise = new Map<
     string,
-    { name: string; muscleGroup?: string; workouts: Map<string, { t: number; sets: ProgressSet[] }> }
+    {
+      name: string;
+      muscleGroup?: string;
+      equipment?: string;
+      workouts: Map<string, { t: number; gymId: string | null; sets: ProgressSet[] }>;
+    }
   >();
 
   for (const s of sets) {
     if (!(s.weight > 0) || !(s.reps > 0)) continue;
     let exercise = byExercise.get(s.exerciseId);
     if (!exercise) {
-      exercise = { name: s.exerciseName, muscleGroup: s.muscleGroup, workouts: new Map() };
+      exercise = { name: s.exerciseName, muscleGroup: s.muscleGroup, equipment: s.equipment, workouts: new Map() };
       byExercise.set(s.exerciseId, exercise);
     }
     let workout = exercise.workouts.get(s.workoutId);
     if (!workout) {
-      workout = { t: new Date(s.startedAt).getTime(), sets: [] };
+      workout = { t: new Date(s.startedAt).getTime(), gymId: s.gymId ?? null, sets: [] };
       exercise.workouts.set(s.workoutId, workout);
     }
     workout.sets.push(s);
@@ -90,35 +107,57 @@ export function buildExerciseHistories(sets: readonly ProgressSet[]): ExerciseHi
   const histories: ExerciseHistory[] = [];
   for (const [id, exercise] of byExercise) {
     const workouts = [...exercise.workouts.values()].sort((a, b) => a.t - b.t);
-    const sessions: ExerciseSession[] = [];
-    for (const w of workouts) {
-      let best = w.sets[0];
-      let bestE1rm = epley1RM(best.weight, best.reps);
-      let workingWeight = 0;
-      for (const s of w.sets) {
-        workingWeight = Math.max(workingWeight, s.weight);
-        const e1rm = epley1RM(s.weight, s.reps);
-        if (e1rm > bestE1rm || (e1rm === bestE1rm && s.weight > best.weight)) {
-          best = s;
-          bestE1rm = e1rm;
-        }
+    const sessions = toSessions(workouts);
+    let gyms: ExerciseHistory["gyms"];
+    if (gymDependent(exercise.equipment)) {
+      const byGym = new Map<string, typeof workouts>();
+      for (const w of workouts) {
+        if (!w.gymId) continue;
+        const list = byGym.get(w.gymId);
+        if (list) list.push(w);
+        else byGym.set(w.gymId, [w]);
       }
-      const prev = sessions.at(-1);
-      const diff = prev ? cleanFloat(workingWeight - prev.workingWeight) : 0;
-      sessions.push({
-        t: w.t,
-        workingWeight,
-        bestSet: { weight: best.weight, reps: best.reps },
-        e1rm: bestE1rm,
-        change: diff > 0 ? "increase" : diff < 0 ? "deload" : null,
-      });
+      if (byGym.size > 0) {
+        gyms = [...byGym.entries()].map(([gymId, list]) => ({ gymId, sessions: toSessions(list) }));
+      }
     }
-    histories.push({ id, name: exercise.name, muscleGroup: exercise.muscleGroup, sessions });
+    histories.push({ id, name: exercise.name, muscleGroup: exercise.muscleGroup, sessions, ...(gyms ? { gyms } : {}) });
   }
 
   return histories.sort(
     (a, b) => b.sessions.length - a.sessions.length || a.name.localeCompare(b.name),
   );
+}
+
+/**
+ * Тренування вправи (від найстарішого) → точки графіка: робоча вага,
+ * найкращий підхід, 1ПМ і зміна ваги відносно попереднього тренування.
+ */
+function toSessions(workouts: readonly { t: number; sets: readonly ProgressSet[] }[]): ExerciseSession[] {
+  const sessions: ExerciseSession[] = [];
+  for (const w of workouts) {
+    let best = w.sets[0];
+    let bestE1rm = epley1RM(best.weight, best.reps);
+    let workingWeight = 0;
+    for (const s of w.sets) {
+      workingWeight = Math.max(workingWeight, s.weight);
+      const e1rm = epley1RM(s.weight, s.reps);
+      if (e1rm > bestE1rm || (e1rm === bestE1rm && s.weight > best.weight)) {
+        best = s;
+        bestE1rm = e1rm;
+      }
+    }
+    const prev = sessions.at(-1);
+    const diff = prev ? cleanFloat(workingWeight - prev.workingWeight) : 0;
+    sessions.push({
+      t: w.t,
+      workingWeight,
+      bestSet: { weight: best.weight, reps: best.reps },
+      e1rm: bestE1rm,
+      change: diff > 0 ? "increase" : diff < 0 ? "deload" : null,
+    });
+  }
+  return sessions;
 }
 
 /** Показник із зміною відносно першого тренування періоду (null — не з чим порівняти). */
@@ -179,19 +218,26 @@ export function summarizeRange(
 export function personalRecords(histories: readonly ExerciseHistory[]): PersonalRecord[] {
   const records: PersonalRecord[] = [];
   for (const h of histories) {
-    let best: ExerciseSession | undefined;
-    for (const s of h.sessions) {
-      if (!best || s.e1rm > best.e1rm) best = s;
+    // Тренажери й блоки — рекорд у кожному залі окремо.
+    const groups: { gymId: string | null; sessions: ExerciseSession[] }[] = h.gyms ?? [
+      { gymId: null, sessions: h.sessions },
+    ];
+    for (const g of groups) {
+      let best: ExerciseSession | undefined;
+      for (const s of g.sessions) {
+        if (!best || s.e1rm > best.e1rm) best = s;
+      }
+      if (!best) continue;
+      records.push({
+        exerciseId: h.id,
+        name: h.name,
+        weight: best.bestSet.weight,
+        reps: best.bestSet.reps,
+        e1rm: best.e1rm,
+        t: best.t,
+        ...(g.gymId ? { gymId: g.gymId } : {}),
+      });
     }
-    if (!best) continue;
-    records.push({
-      exerciseId: h.id,
-      name: h.name,
-      weight: best.bestSet.weight,
-      reps: best.bestSet.reps,
-      e1rm: best.e1rm,
-      t: best.t,
-    });
   }
   return records.sort((a, b) => b.t - a.t || b.e1rm - a.e1rm);
 }

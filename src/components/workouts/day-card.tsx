@@ -38,7 +38,7 @@ export function DayCard({ day, blocked }: { day: HubDay; blocked: boolean }) {
           </li>
         ))}
         {day.exerciseCount > day.preview.length && (
-          <li className="text-muted-foreground/70">{t("more", { count: day.exerciseCount - day.preview.length })}</li>
+          <li className="text-muted-foreground">{t("more", { count: day.exerciseCount - day.preview.length })}</li>
         )}
       </ul>
 

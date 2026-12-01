@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { longDateTime } from "./format";
 import { SetsTable } from "./sets-table";
 import { WorkoutBottomBar, WorkoutHeaderActions, WorkoutMenu } from "./workout-actions";
-import { DeloadBadge } from "./workout-card";
+import { DeloadBadge, GymBadge } from "./workout-card";
 
 /** "1:05" (год:хв) — компактна тривалість для картки статистики. */
 function clockDuration(minutes: number | null) {
@@ -45,6 +45,7 @@ export function WorkoutDetail({ workout, unit }: { workout: HistoryWorkout; unit
           <h1 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-heading text-xl leading-tight font-extrabold tracking-tight max-md:justify-center md:text-[28px]">
             <span className="line-clamp-2 min-w-0">{workout.name}</span>
             {workout.deload && <DeloadBadge />}
+            <GymBadge gymId={workout.gymId} />
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground md:text-sm">
             {longDateTime(workout.startedAt, workout.dayKey, locale)}

@@ -9,6 +9,8 @@ export interface SessionRow {
   weight: number;
   reps: number;
   isCompleted: boolean;
+  /** Зал тренування (workouts.gym_id). */
+  gymId?: string | null;
 }
 
 /**
@@ -19,14 +21,17 @@ export interface SessionRow {
 export function groupSessionRows(rows: readonly SessionRow[]): Map<string, ExerciseSession[]> {
   const grouped = new Map<
     string,
-    Map<string, { startedAt: string; sets: { n: number; set: ExerciseSession["sets"][number] }[] }>
+    Map<
+      string,
+      { startedAt: string; gymId: string | null; sets: { n: number; set: ExerciseSession["sets"][number] }[] }
+    >
   >();
   for (const row of rows) {
     let byWorkout = grouped.get(row.exerciseId);
     if (!byWorkout) grouped.set(row.exerciseId, (byWorkout = new Map()));
     let session = byWorkout.get(row.workoutId);
     if (!session) {
-      session = { startedAt: row.startedAt, sets: [] };
+      session = { startedAt: row.startedAt, gymId: row.gymId ?? null, sets: [] };
       byWorkout.set(row.workoutId, session);
     }
     session.sets.push({
@@ -44,6 +49,7 @@ export function groupSessionRows(rows: readonly SessionRow[]): Map<string, Exerc
         .map(([workoutId, s]) => ({
           workoutId,
           startedAt: s.startedAt,
+          gymId: s.gymId,
           sets: s.sets.sort((a, b) => a.n - b.n).map((x) => x.set),
         })),
     );

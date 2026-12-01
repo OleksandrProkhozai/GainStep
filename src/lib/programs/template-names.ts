@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localizedName } from "@/lib/i18n/names";
+import { EMPTY_WORKOUT_NAME } from "@/lib/workout/empty";
 import type { Database } from "@/types/database.types";
 
 /**
@@ -26,6 +27,8 @@ export type TemplateNames = ReadonlyMap<string, Named>;
 export const LEGACY_TEMPLATE_NAMES: readonly Named[] = [
   { name: "Upper", name_uk: "Верх" },
   { name: "Lower", name_uk: "Низ" },
+  // Не шаблон, але так само перемикається з мовою: назва вільного тренування.
+  EMPTY_WORKOUT_NAME,
 ];
 
 /** Словник з рядків шаблонів: програми й дні, ключі — обидві назви. */

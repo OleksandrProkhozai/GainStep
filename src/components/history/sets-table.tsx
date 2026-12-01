@@ -50,7 +50,7 @@ export function SetsTable({
           const cell = cn(
             "px-2 py-2",
             s.isPR && "bg-primary/10 first:rounded-l-xl last:rounded-r-xl",
-            !s.isCompleted && "text-muted-foreground/70",
+            !s.isCompleted && "text-muted-foreground",
           );
           return (
             <tr key={s.setNumber} className={cn(!s.isCompleted && "line-through decoration-foreground/25")}>
@@ -63,7 +63,7 @@ export function SetsTable({
                   {!s.isCompleted && <span className="sr-only">({t("notDone")})</span>}
                 </span>
               </td>
-              <td className={cn(cell, "font-medium text-foreground", !s.isCompleted && "text-muted-foreground/70")}>
+              <td className={cn(cell, "font-medium text-foreground", !s.isCompleted && "text-muted-foreground")}>
                 {fmt.weight(s.weight)}
               </td>
               <td className={cell}>{s.reps}</td>

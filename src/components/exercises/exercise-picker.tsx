@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Check, Loader2, Plus } from "lucide-react";
+import { Check, Loader2, Plus, SearchX } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { ResponsiveModal } from "@/components/programs/responsive-modal";
 import { Button } from "@/components/ui/button";
@@ -172,7 +172,19 @@ function PickerBody({
           </li>
         )}
         {!loading && list.length === 0 && (
-          <li className="px-3 py-8 text-center text-sm text-muted-foreground">{t("noMatch")}</li>
+          <li className="flex flex-col items-center px-3 py-8 text-center">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-foreground/6 text-muted-foreground">
+              <SearchX className="size-5" aria-hidden />
+            </span>
+            <p className="mt-2.5 text-sm text-muted-foreground">{t("noMatch")}</p>
+            {/* Дія — створити вправу з цією назвою (форма відкриється з нею). */}
+            {filter.q.trim() && (
+              <Button type="button" variant="outline-pill" size="sm" onClick={() => setCreating(true)} className="mt-3 max-w-full">
+                <Plus aria-hidden />
+                <span className="truncate">{t("createCustom")}</span>
+              </Button>
+            )}
+          </li>
         )}
       </ul>
 

@@ -21,7 +21,7 @@ type ActiveProgramState = {
 const ActiveProgramContext = createContext<ActiveProgramState | null>(null);
 
 /** Кеш активної програми на пристрої (офлайн-старт) — одразу на нову програму. */
-function refreshOfflineKit() {
+export function refreshOfflineKit() {
   if (!navigator.onLine) {
     offlineStore.getState().staleKit();
     return;

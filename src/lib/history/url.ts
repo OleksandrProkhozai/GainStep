@@ -1,6 +1,6 @@
 /**
  * URL сторінки історії: фільтри живуть у search params
- * (/workouts/history?month=2026-11&program=…&exercise=…&q=…&day=…&more=1).
+ * (/workouts/history?month=2026-11&program=…&exercise=…&gym=…&q=…&day=…&more=1).
  */
 
 import { z } from "zod";
@@ -18,6 +18,8 @@ export interface HistoryQuery {
   exercise: string | null;
   q: string | null;
   day: string | null;
+  /** Зал (фільтр видно лише з двома і більше залами). */
+  gym: string | null;
 }
 
 const guid = z.guid();
@@ -32,6 +34,7 @@ export function parseHistoryQuery(
   const moreRaw = Number(first(params.more));
   const program = first(params.program);
   const exercise = first(params.exercise);
+  const gym = first(params.gym);
   const q = first(params.q)?.trim().slice(0, QUERY_MAX) || null;
   const day = parseDayParam(first(params.day));
   return {
@@ -42,6 +45,7 @@ export function parseHistoryQuery(
     q,
     // День має належати обраному місяцю.
     day: day && day.startsWith(month) ? day : null,
+    gym: gym && guid.safeParse(gym).success ? gym : null,
   };
 }
 
@@ -51,6 +55,7 @@ export function historyHref(query: Partial<HistoryQuery> & { month: string }) {
   p.set("month", query.month);
   if (query.program) p.set("program", query.program);
   if (query.exercise) p.set("exercise", query.exercise);
+  if (query.gym) p.set("gym", query.gym);
   if (query.q) p.set("q", query.q);
   if (query.day) p.set("day", query.day);
   if (query.more) p.set("more", String(query.more));

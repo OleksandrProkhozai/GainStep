@@ -19,6 +19,7 @@ import {
   type SetResult,
 } from "@/lib/progression";
 import { mergeBest, type ExerciseSession } from "@/lib/workout/records";
+import { resolveGymId, splitByGym } from "@/lib/gyms/rules";
 import { workoutDurationMinutes } from "@/lib/workout/summary";
 
 const EPSILON = 1e-9;
@@ -91,6 +92,8 @@ export interface HistoryWorkout {
   notes: string;
   /** Календарний день у поясі користувача. */
   dayKey: string;
+  /** Зал тренування (workouts.gym_id); null — без залу. */
+  gymId?: string | null;
   exercises: HistoryExercise[];
   stats: WorkoutStats;
   /** Кількість вправ з рекордом (як на підсумку й дашборді). */
@@ -108,6 +111,7 @@ export interface RawHistoryWorkout {
   finishedAt: string | null;
   notes: string | null;
   dayKey: string;
+  gymId?: string | null;
   exercises: { meta: HistoryExerciseMeta; sets: (SetResult & { setNumber: number; completedAt?: string | null })[] }[];
 }
 
@@ -166,6 +170,22 @@ export function analyzeExerciseSessions(
   });
 }
 
+/**
+ * Аналіз з урахуванням залів: вільні ваги — одна спільна історія,
+ * тренажери й блоки — окремо в кожному залі (рекорди й deload лише
+ * відносно тренувань того самого залу). Результат — від найстарішого.
+ */
+export function analyzeByGym(
+  sessions: readonly ExerciseSession[],
+  equipment: string | null | undefined,
+  defaultGymId: string | null | undefined,
+  paramsFor?: (workoutId: string) => ProgressionParams | null | undefined,
+): AnalyzedSession[] {
+  return splitByGym(sessions, equipment, defaultGymId)
+    .flatMap((g) => analyzeExerciseSessions(g.sessions, paramsFor))
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+}
+
 /** Тренування з бази + аналіз історії його вправ → картка історії. */
 export function assembleWorkout(
   raw: RawHistoryWorkout,
@@ -197,6 +217,7 @@ export function assembleWorkout(
     finishedAt: raw.finishedAt,
     notes: raw.notes ?? "",
     dayKey: raw.dayKey,
+    gymId: raw.gymId ?? null,
     exercises,
     stats: workoutStats({
       startedAt: raw.startedAt,
@@ -271,6 +292,8 @@ export function groupByWeek<T extends { dayKey: string; startedAt: string }>(
 export interface RecentRecord {
   exerciseId: string;
   workoutId: string;
+  /** Зал тренування (для тренажерів показується назва залу). */
+  gymId?: string | null;
   startedAt: string;
   weight: number;
   reps: number;
@@ -294,7 +317,15 @@ export function recentRecords(
         const set = session.sets[i];
         const e1rm = epley1RM(set.weight, set.reps);
         if (!best || e1rm > best.e1rm) {
-          best = { exerciseId, workoutId: session.workoutId, startedAt: session.startedAt, weight: set.weight, reps: set.reps, e1rm };
+          best = {
+            exerciseId,
+            workoutId: session.workoutId,
+            gymId: session.gymId ?? null,
+            startedAt: session.startedAt,
+            weight: set.weight,
+            reps: set.reps,
+            e1rm,
+          };
         }
       }
       if (best) all.push(best);
@@ -314,21 +345,28 @@ export interface HistoryFilters {
   q?: string | null;
   /** Один день календаря ("YYYY-MM-DD"). */
   day?: string | null;
+  /** Зал (тренування без залу належать першому залу). */
+  gymId?: string | null;
 }
 
 /** Чи є хоч один активний фільтр. */
 export function hasActiveFilters(f: HistoryFilters) {
-  return Boolean(f.programId || f.exerciseId || f.q?.trim() || f.day);
+  return Boolean(f.programId || f.exerciseId || f.q?.trim() || f.day || f.gymId);
 }
 
 /** Фільтрація тренувань (на сервері, за параметрами URL). */
-export function filterWorkouts<T extends Pick<HistoryWorkout, "programId" | "name" | "notes" | "dayKey" | "exercises">>(
+export function filterWorkouts<
+  T extends Pick<HistoryWorkout, "programId" | "name" | "notes" | "dayKey" | "exercises"> & { gymId?: string | null },
+>(
   workouts: readonly T[],
   filters: HistoryFilters,
+  /** Перший зал: тренування без залу (gym_id = null) належать йому. */
+  defaultGymId?: string | null,
 ): T[] {
   const q = filters.q?.trim().toLocaleLowerCase() ?? "";
   return workouts.filter((w) => {
     if (filters.programId && w.programId !== filters.programId) return false;
+    if (filters.gymId && resolveGymId(w.gymId, defaultGymId) !== filters.gymId) return false;
     if (filters.exerciseId && !w.exercises.some((e) => e.exerciseId === filters.exerciseId)) return false;
     if (filters.day && w.dayKey !== filters.day) return false;
     if (q) {

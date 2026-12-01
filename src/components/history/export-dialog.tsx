@@ -5,7 +5,9 @@ import { Download, FileSpreadsheet, Loader2, MoreHorizontal } from "lucide-react
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useErrorText } from "@/components/i18n/use-error-text";
+import { useOnline } from "@/components/pwa/use-online";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -120,20 +122,51 @@ function ExportDialog({ open, onOpenChange, month }: { open: boolean; onOpenChan
   );
 }
 
-/** Кнопка "Експорт у Excel" (desktop, угорі сторінки). */
-export function ExportButton({ month, className }: { month: string; className?: string }) {
+/**
+ * Чому експорт зараз недоступний: немає жодного тренування (файл був би
+ * порожнім) або немає мережі (файл готує сервер). null — доступний.
+ */
+function useExportBlocked(hasWorkouts: boolean): string | null {
+  const t = useTranslations("history.export");
+  const tOffline = useTranslations("offline");
+  const online = useOnline();
+  if (!hasWorkouts) return t("noWorkouts");
+  if (!online) return tOffline("needsNetwork");
+  return null;
+}
+
+const exportButtonClass =
+  "inline-flex h-11 items-center gap-2 rounded-full border border-foreground/25 px-5 text-sm font-bold transition hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50";
+
+/** Кнопка "Експорт у Excel" (desktop, угорі сторінки). Неактивна — з підказкою чому. */
+export function ExportButton({ month, hasWorkouts, className }: { month: string; hasWorkouts: boolean; className?: string }) {
   const t = useTranslations("history.export");
   const [open, setOpen] = useState(false);
+  const blocked = useExportBlocked(hasWorkouts);
+
+  if (blocked) {
+    return (
+      <TooltipProvider>
+        <Tooltip>
+          {/* Неактивна кнопка не отримує подій — тригер навколо неї */}
+          <TooltipTrigger asChild>
+            <span tabIndex={0} className={cn("rounded-full focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none", className)}>
+              <button type="button" disabled className={exportButtonClass}>
+                <Download className="size-4" aria-hidden />
+                {t("button")}
+                <span className="sr-only"> — {blocked}</span>
+              </button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>{blocked}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
+
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "inline-flex h-11 items-center gap-2 rounded-full border border-foreground/25 px-5 text-sm font-bold transition hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
-          className,
-        )}
-      >
+      <button type="button" onClick={() => setOpen(true)} className={cn(exportButtonClass, className)}>
         <Download className="size-4" aria-hidden />
         {t("button")}
       </button>
@@ -143,9 +176,10 @@ export function ExportButton({ month, className }: { month: string; className?: 
 }
 
 /** Меню "…" сторінки історії на телефоні (експорт). */
-export function HistoryMenu({ month, className }: { month: string; className?: string }) {
+export function HistoryMenu({ month, hasWorkouts, className }: { month: string; hasWorkouts: boolean; className?: string }) {
   const t = useTranslations("history");
   const [open, setOpen] = useState(false);
+  const blocked = useExportBlocked(hasWorkouts);
   return (
     <>
       <DropdownMenu>
@@ -159,9 +193,12 @@ export function HistoryMenu({ month, className }: { month: string; className?: s
           <MoreHorizontal className="size-5" aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-52">
-          <DropdownMenuItem onSelect={() => setOpen(true)}>
+          <DropdownMenuItem onSelect={() => setOpen(true)} disabled={blocked !== null}>
             <FileSpreadsheet aria-hidden />
-            {t("export.button")}
+            <span className="flex flex-col">
+              {t("export.button")}
+              {blocked && <span className="text-xs text-muted-foreground">{blocked}</span>}
+            </span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

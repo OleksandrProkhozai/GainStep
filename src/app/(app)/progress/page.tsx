@@ -35,9 +35,11 @@ export default async function ProgressPage({ searchParams }: PageProps<"/progres
       exercises={data.exercises}
       initialExerciseId={initialExerciseId}
       now={now.getTime()}
-      records={<RecordsCard records={data.records} unit={user.unit} now={now.getTime()} />}
+      records={<RecordsCard records={data.records} unit={user.unit} now={now.getTime()} gyms={data.gyms} />}
       volume={<WeeklyVolumeCard weeks={data.weeklyVolume} />}
       bodyWeight={data.bodyWeight}
+      gyms={data.gyms}
+      activeGymId={data.activeGymId}
     />
   );
 }

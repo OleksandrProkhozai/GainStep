@@ -1,5 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Dumbbell, LayoutGrid } from "lucide-react";
+import { ArrowLeft, Dumbbell } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -15,14 +16,14 @@ export function NotFoundView({ fullPage = false }: { fullPage?: boolean }) {
 
   const content = (
     <div className="relative flex flex-col items-center text-center">
-      {/* Великий "404" з гантелею замість нуля */}
+      {/* Великий "404": замість нуля — ілюстрація гантелі (як у вправ без фото) */}
       <p
         aria-hidden
         className="flex items-center font-heading text-[88px] leading-none font-extrabold tracking-tighter text-foreground md:text-[120px]"
       >
         4
-        <span className="mx-1 flex size-[76px] items-center justify-center rounded-full bg-primary/12 md:size-[104px]">
-          <Dumbbell className="size-10 rotate-45 text-accent-text md:size-14" strokeWidth={2.5} />
+        <span className="relative mx-1 flex size-[76px] items-center justify-center overflow-hidden rounded-full bg-primary/12 ring-1 ring-primary/30 md:size-[104px]">
+          <Image src="/muscles/default.webp" alt="" fill sizes="(min-width: 768px) 104px, 76px" className="object-cover" />
         </span>
         4
       </p>
@@ -37,9 +38,9 @@ export function NotFoundView({ fullPage = false }: { fullPage?: boolean }) {
           </Link>
         </Button>
         <Button asChild variant="outline-pill" size="lg" className="sm:min-w-44">
-          <Link href="/programs">
-            <LayoutGrid aria-hidden />
-            {t("programs")}
+          <Link href="/workouts">
+            <Dumbbell aria-hidden />
+            {t("workouts")}
           </Link>
         </Button>
       </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useReducer, useState, useTransition } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import {
   closestCenter,
   DndContext,
@@ -17,6 +18,7 @@ import { ChevronLeft, Copy, Info, Loader2, Lock, MoreHorizontal, Pencil, Play, P
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useErrorText } from "@/components/i18n/use-error-text";
+import { useOnline } from "@/components/pwa/use-online";
 import { ExercisePicker } from "@/components/exercises/exercise-picker";
 import { useMinRest, useTransitionRestEnabled, useUnit } from "@/components/preferences/preferences-provider";
 import {
@@ -105,6 +107,9 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
   const [renaming, setRenaming] = useState<null | "program" | "day">(null);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [saving, startSaving] = useTransition();
+  // Збереження йде на сервер: без мережі кнопка неактивна, а в рядку — чому.
+  const online = useOnline();
+  const tOffline = useTranslations("offline");
   // Активна програма — зі спільного стану списку й редактора (оптимістично).
   const { activeId, pending: activating, activate } = useActiveProgram();
   const isActive = !readOnly && activeId === program.id;
@@ -182,7 +187,15 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
       return;
     }
     startSaving(async () => {
-      const result = await saveProgram(program.id, parsed.data);
+      let result: Awaited<ReturnType<typeof saveProgram>>;
+      try {
+        result = await saveProgram(program.id, parsed.data);
+      } catch (error) {
+        unstable_rethrow(error);
+        // Мережа зникла посеред запиту — чернетка лишається, можна повторити.
+        toast.error(errorText("programSaveFailed"));
+        return;
+      }
       if (!result.ok) {
         toast.error(errorText(result.error));
         return;
@@ -458,11 +471,13 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
           className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 px-3 pb-2 md:sticky md:bottom-4 md:mt-5 md:px-0 md:pb-0"
         >
           <div className="flex items-center gap-2 rounded-full border border-foreground/10 bg-muted/95 py-1.5 pr-1.5 pl-5 shadow-2xl backdrop-blur-xl">
-            <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{t("unsaved")}</p>
+            <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground" role={online ? undefined : "status"}>
+              {online ? t("unsaved") : tOffline("needsNetwork")}
+            </p>
             <Button type="button" variant="outline-pill" size="sm" onClick={discard} disabled={saving}>
               {tc("discard")}
             </Button>
-            <Button type="button" size="sm" onClick={save} disabled={saving} aria-busy={saving} className="px-6">
+            <Button type="button" size="sm" onClick={save} disabled={saving || !online} aria-busy={saving} className="px-6">
               {saving && <Loader2 className="animate-spin" aria-hidden />}
               {tc("save")}
             </Button>

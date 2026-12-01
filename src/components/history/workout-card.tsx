@@ -2,7 +2,8 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ChevronDown, ChevronRight, Pencil, Trophy } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, MapPin, Pencil, Trophy } from "lucide-react";
+import { useGymName } from "@/components/gyms/gym-names";
 import { useLocale, useTranslations } from "next-intl";
 import { ExerciseThumb } from "@/components/exercises/exercise-thumb";
 import { useWeightFormat } from "@/components/i18n/use-format";
@@ -49,6 +50,18 @@ export function PrCountBadge({ count, compact }: { count: number; compact?: bool
   );
 }
 
+/** Бейдж залу (лише з двома і більше залами; тренування без залу — без бейджа). */
+export function GymBadge({ gymId }: { gymId: string | null | undefined }) {
+  const name = useGymName()(gymId);
+  if (!name) return null;
+  return (
+    <span className="inline-flex h-6 max-w-40 shrink-0 items-center gap-1 rounded-full bg-foreground/6 px-2.5 text-xs font-semibold whitespace-nowrap text-foreground/80">
+      <MapPin className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 export function DeloadBadge() {
   const t = useTranslations("history.card");
   return (
@@ -72,6 +85,7 @@ function CardSummary({ workout, compact }: { workout: HistoryWorkout; compact?: 
           <span className="line-clamp-2 min-w-0 font-heading text-base leading-tight font-bold lg:text-[17px]">{workout.name}</span>
           {workout.prCount > 0 && <PrCountBadge count={workout.prCount} compact={compact} />}
           {workout.deload && <DeloadBadge />}
+          <GymBadge gymId={workout.gymId} />
         </span>
         <span className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-foreground/75 tabular-nums lg:text-[13px]">
           <span>{durationText(workout.stats.durationMinutes, locale)}</span>

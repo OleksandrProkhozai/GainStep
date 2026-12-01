@@ -29,9 +29,14 @@ const manrope = Manrope({
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("common.meta");
   return {
+    // Абсолютні адреси OG-картинки: адреса сайту з env (на Vercel Next бере VERCEL_URL сам).
+    metadataBase: process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined,
     title: { default: "GainStep", template: "%s · GainStep" },
     description: t("description"),
     applicationName: "GainStep",
+    // Картинка — app/opengraph-image.tsx (успадковують усі сторінки, зокрема логін).
+    openGraph: { siteName: "GainStep", title: "GainStep", description: t("description"), type: "website" },
+    twitter: { card: "summary_large_image" },
     // manifest.webmanifest і favicon.ico Next підключає сам (app/manifest.ts, app/favicon.ico).
     icons: {
       icon: [{ url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" }],

@@ -1,3 +1,4 @@
+import { GymNamesProvider } from "@/components/gyms/gym-names";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -27,5 +28,9 @@ export default async function WorkoutDetailPage({ params }: PageProps<"/workouts
   if (result.kind === "not-found") notFound();
   if (result.kind === "in-progress") redirect(`/workout/${id}`);
 
-  return <WorkoutDetail workout={result.workout} unit={user.unit} />;
+  return (
+    <GymNamesProvider gyms={result.gyms}>
+      <WorkoutDetail workout={result.workout} unit={user.unit} />
+    </GymNamesProvider>
+  );
 }

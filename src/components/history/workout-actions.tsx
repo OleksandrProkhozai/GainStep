@@ -2,11 +2,13 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { ArrowUpRight, Loader2, MoreHorizontal, Pencil, Share2, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useErrorText } from "@/components/i18n/use-error-text";
+import { NeedsNetworkHint } from "@/components/pwa/needs-network";
+import { useOnline } from "@/components/pwa/use-online";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -50,10 +52,18 @@ function DeleteDialog({
   const errorText = useErrorText();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const online = useOnline();
 
   const confirm = () =>
     startTransition(async () => {
-      const result = await deleteWorkout(workout.id);
+      let result: Awaited<ReturnType<typeof deleteWorkout>>;
+      try {
+        result = await deleteWorkout(workout.id);
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(errorText("workoutDeleteFailed"));
+        return;
+      }
       if (!result.ok) {
         toast.error(errorText(result.error));
         return;
@@ -71,6 +81,7 @@ function DeleteDialog({
           <AlertDialogTitle>{t("deleteDialog.title")}</AlertDialogTitle>
           <AlertDialogDescription>{t("deleteDialog.text", { name: workout.name })}</AlertDialogDescription>
         </AlertDialogHeader>
+        <NeedsNetworkHint />
         <AlertDialogFooter>
           <AlertDialogCancel className="h-10 rounded-full px-5" disabled={pending}>
             {tc("cancel")}
@@ -80,7 +91,7 @@ function DeleteDialog({
             variant="destructive"
             className="h-10 rounded-full px-5 font-bold"
             onClick={confirm}
-            disabled={pending}
+            disabled={pending || !online}
             aria-busy={pending}
           >
             {pending && <Loader2 className="animate-spin" aria-hidden />}

@@ -2,7 +2,8 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChartLine, ChevronDown } from "lucide-react";
+import { ChartLine, ChevronDown, MapPin } from "lucide-react";
+import { gymDisplayName, showGyms, type Gym } from "@/lib/gyms/rules";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,6 +49,8 @@ export function ProgressView({
   records,
   volume,
   bodyWeight,
+  gyms = [],
+  activeGymId = null,
 }: {
   exercises: ExerciseHistory[];
   initialExerciseId: string | null;
@@ -57,6 +60,9 @@ export function ProgressView({
   volume: ReactNode;
   /** Записи ваги тіла, від старих до нових. */
   bodyWeight: BodyWeightEntry[];
+  /** Зали: тренажери й блоки — графік окремо для кожного залу. */
+  gyms?: Gym[];
+  activeGymId?: string | null;
 }) {
   const unit = useUnit();
   const t = useTranslations("progress");
@@ -65,13 +71,22 @@ export function ProgressView({
   const [exerciseId, setExerciseId] = useState(initialExerciseId);
   const [range, setRange] = useState<RangeKey>("3M");
   const exercise = exercises.find((e) => e.id === exerciseId) ?? exercises[0] ?? null;
+  // Тренажер / блок: історія залу з перемикача (за замовчуванням — активний зал).
+  const [gymId, setGymId] = useState<string | null>(activeGymId);
+  const gymGroups = showGyms(gyms) ? (exercise?.gyms ?? null) : null;
+  const gymGroup = gymGroups
+    ? (gymGroups.find((g) => g.gymId === gymId) ??
+      gymGroups.find((g) => g.gymId === activeGymId) ??
+      gymGroups[0])
+    : null;
+  const sessions = gymGroup ? gymGroup.sessions : (exercise?.sessions ?? null);
 
   const days = RANGES.find((r) => r.key === range)!.days;
   const periodFrom = days === null ? null : now - days * DAY_MS;
 
   const summary = useMemo(
-    () => (exercise ? summarizeRange(exercise.sessions, periodFrom) : null),
-    [exercise, periodFrom],
+    () => (sessions ? summarizeRange(sessions, periodFrom) : null),
+    [sessions, periodFrom],
   );
 
   const selectExercise = (id: string) => {
@@ -135,7 +150,16 @@ export function ProgressView({
       <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
         <Slot className="lg:col-start-1 lg:row-start-1">
           {exercise && summary ? (
-            <ExerciseChart title={exerciseName(exercise, pf.locale)} sessions={summary.sessions} />
+            <div className="flex flex-col gap-2">
+              {gymGroups && gymGroup && (
+                <GymControl
+                  gyms={gyms.filter((g) => gymGroups.some((x) => x.gymId === g.id))}
+                  value={gymGroup.gymId}
+                  onChange={setGymId}
+                />
+              )}
+              <ExerciseChart title={exerciseName(exercise, pf.locale)} sessions={summary.sessions} />
+            </div>
           ) : (
             <NoLiftsCard />
           )}
@@ -198,6 +222,37 @@ function ExercisePicker({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Зал графіка тренажера / блока: історія в кожному залі окрема. */
+function GymControl({ gyms, value, onChange }: { gyms: Gym[]; value: string; onChange: (id: string) => void }) {
+  const t = useTranslations("gyms.filter");
+  const locale = useLocale();
+  return (
+    <div role="radiogroup" aria-label={t("label")} className="flex flex-wrap gap-1.5">
+      {gyms.map((g) => {
+        const active = g.id === value;
+        return (
+          <button
+            key={g.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(g.id)}
+            className={cn(
+              "inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
+              active
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-foreground/10 bg-card text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+            )}
+          >
+            <MapPin className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{gymDisplayName(g.name, locale)}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

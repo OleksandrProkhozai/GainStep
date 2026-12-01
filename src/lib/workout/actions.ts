@@ -14,7 +14,9 @@ import {
   planChanges,
   planFromDay,
 } from "./plan";
-import { loadOfflineKit, type OfflineKit } from "./queries";
+import { EMPTY_WORKOUT_NAME } from "./empty";
+import { loadGyms } from "@/lib/gyms/queries";
+import { loadExercisesForGym, loadOfflineKit, type GymExerciseUpdate, type OfflineKit } from "./queries";
 
 /** error — код повідомлення (errors.*); текст підставляє клієнт. */
 export type WorkoutActionResult = { error: string };
@@ -28,6 +30,18 @@ async function requireUser() {
   const userId = data?.claims?.sub;
   if (!userId) redirect("/login");
   return { supabase, userId };
+}
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Зал нового тренування: wanted (зал, вибраний на пристрої), якщо він ще
+ * існує, інакше активний. null — залів немає (міграцію не застосовано).
+ */
+async function gymForNewWorkout(supabase: Supabase, userId: string, wanted?: string | null) {
+  const ctx = await loadGyms(supabase, userId);
+  if (wanted && ctx.gyms.some((g) => g.id === wanted)) return wanted;
+  return ctx.activeId;
 }
 
 /**
@@ -61,12 +75,14 @@ export async function startWorkout(programDayId: string, _formData?: FormData) {
   if (dayError) throw dayError;
   if (!day) redirect("/");
 
+  const gymId = await gymForNewWorkout(supabase, userId);
   const { data: workout, error } = await supabase
     .from("workouts")
     .insert({
       user_id: userId,
       name: day.name,
       program_day_id: day.id,
+      ...(gymId ? { gym_id: gymId } : {}),
       status: "in_progress",
       // Склад тренування — з дня програми; далі змінюється під час тренування.
       exercise_plan: planFromDay([...day.program_exercises].sort((a, b) => a.position - b.position)),
@@ -75,6 +91,60 @@ export async function startWorkout(programDayId: string, _formData?: FormData) {
     .single();
   if (error) throw error;
 
+  redirect(`/workout/${workout.id}`);
+}
+
+/**
+ * Старт вільного тренування — без програми: program_day_id = null,
+ * порожній склад (exercise_plan = null). Екран тренування з порожнім складом
+ * одразу відкриває picker вправ. Як і startWorkout, незавершене тренування
+ * продовжується, а не створюється друге. Помилка — код errors.* (toast).
+ */
+export async function startEmptyWorkout(): Promise<WorkoutActionResult> {
+  const { supabase, userId } = await requireUser();
+
+  const { data: active, error: activeError } = await supabase
+    .from("workouts")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("status", "in_progress")
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (activeError) {
+    console.error("startEmptyWorkout: active", activeError);
+    return { error: "workoutStartFailed" };
+  }
+  if (active) redirect(`/workout/${active.id}`);
+
+  let gymId: string | null = null;
+  try {
+    gymId = await gymForNewWorkout(supabase, userId);
+  } catch (gymError) {
+    console.error("startEmptyWorkout: gym", gymError);
+  }
+  const { data: workout, error } = await supabase
+    .from("workouts")
+    .insert({
+      user_id: userId,
+      ...(gymId ? { gym_id: gymId } : {}),
+      // Збережена назва — англійською; показується мовою інтерфейсу (templateName).
+      name: EMPTY_WORKOUT_NAME.name,
+      program_day_id: null,
+      status: "in_progress",
+      // Порожній склад: null (схема складу вимагає ≥ 1 вправи). Перша
+      // додана вправа запише exercise_plan через чергу синхронізації.
+      exercise_plan: null,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    console.error("startEmptyWorkout", error);
+    return { error: "workoutStartFailed" };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/workouts");
   redirect(`/workout/${workout.id}`);
 }
 
@@ -167,6 +237,7 @@ const createWorkoutSchema = z.object({
   programDayId: z.guid().nullable(),
   name: z.string().trim().min(1).max(80),
   startedAt: z.string(),
+  gymId: z.guid().nullish(),
 });
 
 /**
@@ -182,11 +253,20 @@ export async function createWorkout(input: {
   programDayId: string | null;
   name: string;
   startedAt: string;
+  /** Зал, вибраний на пристрої (видалений — активний зал). */
+  gymId?: string | null;
 }): Promise<PlanActionResult> {
   const { supabase, userId } = await requireUser();
   const parsed = createWorkoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "workoutNotFound" };
   const { id, programDayId, name, startedAt } = parsed.data;
+  let gymId: string | null = null;
+  try {
+    gymId = await gymForNewWorkout(supabase, userId, parsed.data.gymId);
+  } catch (gymError) {
+    console.error("createWorkout: gym", gymError);
+    return { ok: false, error: "workoutStartFailed" };
+  }
 
   const { data: day, error: dayError } = programDayId
     ? await supabase
@@ -207,6 +287,7 @@ export async function createWorkout(input: {
       user_id: userId,
       name: day?.name ?? name,
       program_day_id: day?.id ?? null,
+      ...(gymId ? { gym_id: gymId } : {}),
       status: "in_progress",
       started_at: clampClientTime(startedAt),
       exercise_plan: plan.length > 0 ? plan : null,
@@ -401,4 +482,45 @@ export async function applyWorkoutChangesToProgram(workoutId: string): Promise<P
   revalidatePath("/workouts");
   revalidatePath(`/workout/${workoutId}/summary`);
   return { ok: true };
+}
+
+export type ChangeGymResult =
+  | { ok: true; gymId: string; updates: Record<string, GymExerciseUpdate> }
+  | { ok: false; error: string };
+
+/**
+ * "Змінити зал" на екрані тренування: workouts.gym_id → новий зал і нові
+ * історія / крок вправ (тренажери й блоки рахуються окремо в кожному залі).
+ * Рядка тренування ще може не бути (почато без мережі) — тоді зал запише
+ * createWorkout із черги синхронізації. Завершене тренування не змінюється.
+ */
+export async function changeWorkoutGym(
+  workoutId: string,
+  gymId: string,
+  exerciseIds: string[],
+): Promise<ChangeGymResult> {
+  const { supabase, userId } = await requireUser();
+  if (!idSchema.safeParse(workoutId).success) return { ok: false, error: "workoutNotFound" };
+  if (!idSchema.safeParse(gymId).success) return { ok: false, error: "gymNotFound" };
+  const ids = z.array(z.guid()).max(100).safeParse(exerciseIds);
+  if (!ids.success) return { ok: false, error: "workoutPlanInvalid" };
+
+  try {
+    const ctx = await loadGyms(supabase, userId);
+    if (!ctx.gyms.some((g) => g.id === gymId)) return { ok: false, error: "gymNotFound" };
+
+    const { error } = await supabase
+      .from("workouts")
+      .update({ gym_id: gymId })
+      .eq("id", workoutId)
+      .eq("user_id", userId)
+      .eq("status", "in_progress");
+    if (error) throw error;
+
+    const updates = await loadExercisesForGym(supabase, ctx, ids.data, gymId);
+    return { ok: true, gymId, updates };
+  } catch (error) {
+    console.error("changeWorkoutGym", error);
+    return { ok: false, error: "gymSaveFailed" };
+  }
 }

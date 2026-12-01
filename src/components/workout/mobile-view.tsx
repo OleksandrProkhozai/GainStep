@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { previousSet } from "@/lib/workout/derive";
 import type { WorkoutSet } from "@/lib/workout/types";
 import { useScreen, useWorkout } from "./context";
+import { EmptyWorkout } from "./empty-workout";
+import { WorkoutGymLabel } from "./gym";
 import { ExerciseList } from "./exercise-list";
 import {
   ExerciseTags,
@@ -28,6 +30,35 @@ import { ExerciseMenu, WorkoutMenu } from "./workout-menu";
 const pill =
   "inline-flex h-14 items-center justify-center gap-2 rounded-full px-5 text-base font-bold transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
 
+/** Телефон без жодної вправи (вільне тренування): шапка з назвою, час і "Додати вправу". */
+function MobileEmpty() {
+  const t = useTranslations("workout");
+  const { name, startedAt } = useScreen();
+  return (
+    <div className="flex min-h-dvh min-w-0 flex-col overflow-x-clip">
+      <header className="sticky top-0 z-30 grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1 border-b border-foreground/5 bg-background/90 pt-[calc(env(safe-area-inset-top)+0.5rem)] pr-[calc(env(safe-area-inset-right)+0.5rem)] pb-2 pl-[calc(env(safe-area-inset-left)+0.5rem)] backdrop-blur-xl">
+        <Link
+          href="/"
+          aria-label={t("back")}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full transition active:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none"
+        >
+          <ChevronLeft className="size-7" aria-hidden />
+        </Link>
+        <h1 className="line-clamp-2 min-w-0 text-center font-heading text-base leading-tight font-bold break-words">
+          {name}
+        </h1>
+        <div className="shrink-0">
+          <WorkoutMenu mobile />
+        </div>
+      </header>
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col pt-4 pr-[calc(env(safe-area-inset-right)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pl-[calc(env(safe-area-inset-left)+1rem)]">
+        <WorkoutClock startedAt={startedAt} className="text-2xl" />
+        <EmptyWorkout className="mt-6" />
+      </main>
+    </div>
+  );
+}
+
 /** Телефон (до lg): одна вправа на екрані, як на макетах. */
 export function MobileView({
   sheetOpen,
@@ -40,15 +71,17 @@ export function MobileView({
   const locale = useLocale();
   const fmt = useWeightFormat();
   const current = useCurrentExercise();
-  const { startedAt, requestFinish, openAddExercise } = useScreen();
+  const { name, startedAt, requestFinish, openAddExercise } = useScreen();
   const goTo = useWorkout((s) => s.goTo);
   const addSet = useWorkout((s) => s.addSet);
   const resting = useRestActive();
-  if (!current) return null;
+  if (!current) return <MobileEmpty />;
   const { exercise } = current;
 
   return (
     <div className="flex min-h-dvh min-w-0 flex-col overflow-x-clip">
+      {/* Видима шапка — назва вправи; заголовок сторінки — назва тренування. */}
+      <h1 className="sr-only">{name}</h1>
       <header className="sticky top-0 z-30 grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1 border-b border-foreground/5 bg-background/90 pt-[calc(env(safe-area-inset-top)+0.5rem)] pr-[calc(env(safe-area-inset-right)+0.5rem)] pb-2 pl-[calc(env(safe-area-inset-left)+0.5rem)] backdrop-blur-xl">
         <Link
           href="/"
@@ -69,8 +102,9 @@ export function MobileView({
             {exerciseName(exercise, locale)}
             <ChevronDown className="ml-1 inline size-4 shrink-0 align-[-2px] text-muted-foreground" aria-hidden />
           </span>
-          <span className="mt-0.5 text-xs text-muted-foreground">
+          <span className="mt-0.5 flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             {t("nOfTotal", { n: current.index + 1, total: current.total })}
+            <WorkoutGymLabel />
           </span>
         </button>
         <div className="shrink-0">

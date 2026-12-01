@@ -34,6 +34,7 @@ import type { LibraryExercise } from "@/lib/exercises/catalog";
 import { toLibraryExercise } from "@/lib/programs/queries";
 import { ExercisePicker } from "@/components/exercises/exercise-picker";
 import { Switch } from "@/components/ui/switch";
+import { exerciseIncrement, gymScope, type Gym } from "@/lib/gyms/rules";
 import { useWorkout } from "./context";
 
 const lime = "rounded-full bg-primary font-bold text-primary-foreground hover:bg-primary/90";
@@ -121,15 +122,18 @@ export function NoteDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   );
 }
 
-/** LibraryExercise + історія → вправа тренування (додана, 3 × 8–12, відпочинок 1:30). */
-function toAddedExercise(e: LibraryExercise, history?: ExerciseHistory): WorkoutExercise {
+/**
+ * LibraryExercise + історія → вправа тренування (додана, 3 × 8–12, відпочинок 1:30).
+ * gym — зал тренування: крок тренажерів і блоків.
+ */
+function toAddedExercise(e: LibraryExercise, history?: ExerciseHistory, gym?: Gym | null): WorkoutExercise {
   return {
     exerciseId: e.id,
     name: e.name,
     nameUk: e.nameUk,
     muscleGroup: e.muscleGroup,
     equipment: e.equipment,
-    increment: e.incrementKg,
+    increment: exerciseIncrement({ equipment: e.equipment, weightIncrement: e.incrementKg }, gym),
     imagePath: e.imagePath ?? null,
     custom: e.custom,
     isCompound: e.isCompound,
@@ -140,6 +144,7 @@ function toAddedExercise(e: LibraryExercise, history?: ExerciseHistory): Workout
     source: "added",
     history: history?.history ?? [],
     best: history?.best ?? null,
+    otherGym: history?.elsewhere ?? null,
   };
 }
 
@@ -158,6 +163,8 @@ export function AddExerciseDialog({ open, onOpenChange }: { open: boolean; onOpe
   const locale = useLocale();
   const exercises = useWorkout((s) => s.exercises);
   const addExercises = useWorkout((s) => s.addExercises);
+  const gyms = useWorkout((s) => s.gyms);
+  const gymId = useWorkout((s) => s.gymId);
   const minRest = useMinRest();
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
   const [afterCurrent, setAfterCurrent] = useState(true);
@@ -189,9 +196,17 @@ export function AddExerciseDialog({ open, onOpenChange }: { open: boolean; onOpe
   const add = async (list: LibraryExercise[]) => {
     if (list.length === 0) return;
     try {
-      const history = await loadExerciseHistory(createClient(), list.map((e) => e.id));
+      // Зал тренування: тренажери й блоки — лише його історія і його крок.
+      const scope = gymScope(gyms, gymId);
+      const gym = gyms.find((g) => g.id === scope?.gymId) ?? null;
+      const history = await loadExerciseHistory(
+        createClient(),
+        list.map((e) => e.id),
+        undefined,
+        scope,
+      );
       const added = addExercises(
-        list.map((e) => toAddedExercise(e, history.get(e.id))),
+        list.map((e) => toAddedExercise(e, history.get(e.id), gym)),
         afterCurrent ? "afterCurrent" : "end",
       );
       if (added.length > 0) {

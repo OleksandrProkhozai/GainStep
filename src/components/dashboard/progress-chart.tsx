@@ -1,23 +1,21 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
-import { ChartLine } from "lucide-react";
+import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ChartLine, Play } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type TooltipContentProps,
-} from "recharts";
-import { useChartColors } from "@/components/charts/use-chart-colors";
 import { useUnit } from "@/components/preferences/preferences-provider";
 import { cn } from "@/lib/utils";
-import { dateFormat } from "@/lib/dates";
-import { formatNumber, toDisplayWeight, unitLabel, type WeightUnit } from "@/lib/units";
+import { toDisplayWeight, unitLabel } from "@/lib/units";
+import type { DisplayPoint } from "./progress-chart-plot";
+
+/**
+ * Сам графік (Recharts, ~100 КБ) — окремим чанком після гідратації: на
+ * сервері ResponsiveContainer однаково нічого не малює (не знає розміру),
+ * а висота контейнера задана — макет не стрибає.
+ */
+const ProgressChartPlot = dynamic(() => import("./progress-chart-plot"), { ssr: false });
 
 export type ChartPoint = {
   /** Час тренування, мс від епохи. */
@@ -26,8 +24,6 @@ export type ChartPoint = {
   valueKg: number;
 };
 
-/** Точка графіка в одиницях користувача. */
-type DisplayPoint = { t: number; value: number };
 
 const RANGES = [
   { key: "1M", days: 30 },
@@ -37,8 +33,6 @@ const RANGES = [
 type RangeKey = (typeof RANGES)[number]["key"];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const SHORT_DATE = { day: "numeric", month: "short" } as const;
-const LONG_DATE = { weekday: "short", day: "numeric", month: "short", year: "numeric" } as const;
 
 /**
  * Картка "Your progress": оцінка 1ПМ вправи за тренуваннями.
@@ -56,10 +50,7 @@ export function ProgressChart({
   const unit = useUnit();
   const locale = useLocale();
   const t = useTranslations("dashboard.chart");
-  const colors = useChartColors();
-  const shortDate = dateFormat(locale, SHORT_DATE);
   const [range, setRange] = useState<RangeKey>("1M");
-  const gradientId = useId();
 
   const visible = useMemo<DisplayPoint[]>(() => {
     const days = RANGES.find((r) => r.key === range)!.days;
@@ -115,105 +106,36 @@ export function ProgressChart({
 
       <div className="mt-4 h-[220px] md:h-[260px]">
         {!hasAnyData ? (
-          <ChartEmpty text={t("empty")} />
+          <ChartEmpty text={t("empty")} action={{ href: "/workouts", label: t("emptyCta") }} />
         ) : visible.length === 0 ? (
           <ChartEmpty text={t("emptyPeriod")} />
         ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart
-              data={visible}
-              margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-              accessibilityLayer
-            >
-              <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={colors.fill} stopOpacity={0.28} />
-                  <stop offset="100%" stopColor={colors.fill} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                stroke={colors.grid}
-                strokeDasharray="0"
-                vertical={false}
-              />
-              <XAxis
-                dataKey="t"
-                type="number"
-                scale="time"
-                domain={["dataMin", "dataMax"]}
-                tickFormatter={(t: number) => shortDate.format(t)}
-                tick={{ fill: colors.tick, fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={10}
-                minTickGap={24}
-                padding={{ left: 12, right: 12 }}
-              />
-              <YAxis
-                dataKey="value"
-                domain={[
-                  (min: number) => Math.max(0, Math.floor((min - 5) / 5) * 5),
-                  (max: number) => Math.ceil((max + 5) / 5) * 5,
-                ]}
-                allowDecimals={false}
-                tick={{ fill: colors.tick, fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                width={36}
-                tickCount={4}
-              />
-              <Tooltip
-                cursor={{ stroke: colors.cursor, strokeWidth: 1 }}
-                content={(props) => <ChartTooltip {...props} unit={unit} />}
-              />
-              <Area
-                type="monotone"
-                dataKey="value"
-                name={t("e1rm")}
-                stroke={colors.line}
-                strokeWidth={2}
-                fill={`url(#${gradientId})`}
-                dot={{ r: 4, fill: colors.surface, stroke: colors.line, strokeWidth: 2 }}
-                activeDot={{ r: 6, fill: colors.line, stroke: colors.surface, strokeWidth: 2 }}
-                isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          <ProgressChartPlot points={visible} />
         )}
       </div>
+      {/* Одна точка — лінії ще немає: пояснюємо, коли вона з'явиться. */}
+      {visible.length === 1 && <p className="mt-2 text-center text-xs text-muted-foreground">{t("onePoint")}</p>}
     </section>
   );
 }
 
-function ChartTooltip({
-  active,
-  payload,
-  unit,
-}: TooltipContentProps & { unit: WeightUnit }) {
-  const t = useTranslations("dashboard.chart");
-  const locale = useLocale();
-  const point = payload?.[0]?.payload as DisplayPoint | undefined;
-  if (!active || !point) return null;
-  return (
-    <div className="rounded-xl border border-foreground/10 bg-popover/95 px-3 py-2 shadow-xl shadow-black/40 backdrop-blur">
-      <p className="text-[11px] text-muted-foreground">
-        {dateFormat(locale, LONG_DATE).format(point.t)}
-      </p>
-      <p className="mt-0.5 font-heading text-base font-bold text-foreground">
-        {formatNumber(point.value, locale)} {unitLabel(unit, locale)}
-      </p>
-      <p className="text-[11px] text-muted-foreground">{t("e1rm")}</p>
-    </div>
-  );
-}
 
-function ChartEmpty({ text }: { text: string }) {
+function ChartEmpty({ text, action }: { text: string; action?: { href: string; label: string } }) {
   return (
     <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-foreground/10 px-6 text-center">
       <span className="flex size-11 items-center justify-center rounded-xl bg-primary/12 text-accent-text">
         <ChartLine className="size-5" aria-hidden />
       </span>
       <p className="mt-3 max-w-[260px] text-sm text-muted-foreground">{text}</p>
+      {action && (
+        <Link
+          href={action.href}
+          className="mt-4 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground transition hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none active:scale-[0.98]"
+        >
+          <Play className="size-4 fill-current" aria-hidden />
+          {action.label}
+        </Link>
+      )}
     </div>
   );
 }

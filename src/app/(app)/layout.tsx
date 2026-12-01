@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { BottomNav, BottomNavView } from "@/components/app-shell/bottom-nav";
 import { Logo } from "@/components/app-shell/logo";
+import { NoInternetBanner } from "@/components/pwa/no-internet-banner";
 import { Sidebar, SidebarView } from "@/components/app-shell/sidebar";
 import { UserPreferences } from "@/components/preferences/user-preferences";
 import {
@@ -58,6 +59,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <main className="mx-auto w-full max-w-[1200px] flex-1 pt-5 pr-[calc(env(safe-area-inset-right)+1rem)] pb-[calc(env(safe-area-inset-bottom)+6rem)] pl-[calc(env(safe-area-inset-left)+1rem)] md:px-6 md:pt-8 md:pb-10 lg:px-10">
           {/* Налаштування (unit, таймер) для клієнтських компонентів; promise
               створюється всередині Suspense, сторінка не чекає на нього. */}
+          <NoInternetBanner />
           <Suspense>
             <UserPreferences>{children}</UserPreferences>
           </Suspense>

@@ -1,4 +1,5 @@
-import type { PersonalBest, Session } from "@/lib/progression";
+import type { PersonalBest, Session, SetResult } from "@/lib/progression";
+import type { Gym } from "@/lib/gyms/rules";
 import type { Enums } from "@/types/database.types";
 import type { PlanSource } from "./plan";
 
@@ -40,6 +41,17 @@ export interface WorkoutExercise {
   history: Session[];
   /** Найкращі показники за всю історію — для визначення рекордів. */
   best: PersonalBest | null;
+  /**
+   * Тренажер / блок без історії в залі цього тренування — останнє
+   * тренування в іншому залі ("У «Мій зал»: 45 кг × 12" як орієнтир).
+   */
+  otherGym?: OtherGymHint | null;
+}
+
+/** Останнє тренування вправи в іншому залі (лише виконані підходи). */
+export interface OtherGymHint {
+  gymId: string | null;
+  sets: SetResult[];
 }
 
 /** Підхід у локальному сторі тренування. Вага — завжди в кг. */
@@ -86,6 +98,10 @@ export interface WorkoutInit {
   created?: boolean;
   /** День програми (потрібен, щоб створити рядок з черги). */
   programDayId?: string | null;
+  /** Зал тренування (workouts.gym_id, null → перший); старі стани — без поля. */
+  gymId?: string | null;
+  /** Зали користувача — назва в шапці, "Змінити зал", крок доданих вправ. */
+  gyms?: Gym[];
 }
 
 /** Параметри за замовчуванням для вправи, доданої під час тренування. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis, Flag, ListX, NotebookPen, Plus, Trash2 } from "lucide-react";
+import { Ellipsis, Flag, ListX, MapPin, NotebookPen, Plus, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,11 +11,20 @@ import {
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useScreen, useWorkout } from "./context";
+import { useWorkoutGym } from "./gym";
 
 /** Меню "⋯". На телефоні тут також нотатка й завершення. */
 export function WorkoutMenu({ mobile = false }: { mobile?: boolean }) {
   const t = useTranslations("workout");
-  const { requestDiscard, openNote, openAddExercise, requestFinish } = useScreen();
+  const tg = useTranslations("gyms.workout");
+  const { requestDiscard, openNote, openAddExercise, requestFinish, openChangeGym } = useScreen();
+  const { many } = useWorkoutGym();
+  const changeGym = many && (
+    <DropdownMenuItem onSelect={openChangeGym}>
+      <MapPin aria-hidden />
+      {tg("changeGym")}
+    </DropdownMenuItem>
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -42,6 +51,7 @@ export function WorkoutMenu({ mobile = false }: { mobile?: boolean }) {
               <Flag aria-hidden />
               {t("finish")}
             </DropdownMenuItem>
+            {changeGym}
             <DropdownMenuSeparator />
           </>
         )}
@@ -51,6 +61,7 @@ export function WorkoutMenu({ mobile = false }: { mobile?: boolean }) {
               <Plus aria-hidden />
               {t("addExercise")}
             </DropdownMenuItem>
+            {changeGym}
             <DropdownMenuSeparator />
           </>
         )}

@@ -34,7 +34,7 @@ export default async function WorkoutHistoryPage({ searchParams }: PageProps<"/w
       month: query.month,
       more: query.more,
       today,
-      filters: { programId: query.program, exerciseId: query.exercise, q: query.q, day: query.day },
+      filters: { programId: query.program, exerciseId: query.exercise, q: query.q, day: query.day, gymId: query.gym },
     },
     locale,
   );

@@ -154,7 +154,7 @@ function HistoryDayButton({ day, modifiers, className, children, ...props }: Day
       {...props}
       className={cn(
         "relative flex size-9 items-center justify-center rounded-full text-[13px] font-medium tabular-nums transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
-        modifiers.outside ? "text-muted-foreground/55" : "text-foreground/90",
+        modifiers.outside ? "text-muted-foreground" : "text-foreground/90",
         modifiers.training && !modifiers.picked && "hover:bg-foreground/6",
         modifiers.disabled && "cursor-default",
         modifiers.today && "font-bold text-accent-text ring-[1.5px] ring-primary ring-inset",
@@ -224,7 +224,7 @@ function WeekStrip({
               aria-label={`${format(date, "PPPP", { locale: dfLocale })}${has ? `, ${t("hasWorkout")}` : ""}`}
               className={cn(
                 "relative flex size-10 items-center justify-center rounded-full text-sm font-medium tabular-nums transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
-                !key.startsWith(query.month) && "text-muted-foreground/55",
+                !key.startsWith(query.month) && "text-muted-foreground",
                 isToday && "font-bold text-accent-text ring-[1.5px] ring-primary ring-inset",
                 selected && "bg-primary font-bold text-primary-foreground",
               )}

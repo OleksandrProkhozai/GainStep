@@ -8,6 +8,8 @@ import { exerciseName } from "@/lib/i18n/names";
 import { cn } from "@/lib/utils";
 import { previousSet } from "@/lib/workout/derive";
 import { useScreen, useWorkout } from "./context";
+import { EmptyWorkout } from "./empty-workout";
+import { WorkoutGymLabel } from "./gym";
 import { ExerciseList } from "./exercise-list";
 import {
   DoneButton,
@@ -72,6 +74,7 @@ function DesktopHeader() {
         <div className="min-w-0">
           <h1 className="truncate font-heading text-2xl leading-tight font-extrabold">{name}</h1>
           {programName && <p className="truncate text-sm text-muted-foreground">{programName}</p>}
+          <WorkoutGymLabel className="max-w-full" />
         </div>
       </div>
       <WorkoutClock startedAt={startedAt} className="text-[44px] leading-none" />
@@ -103,7 +106,7 @@ function ExercisePanel() {
   const uncomplete = useWorkout((s) => s.uncomplete);
   const deleteSet = useWorkout((s) => s.deleteSet);
   const addSet = useWorkout((s) => s.addSet);
-  if (!current) return null;
+  if (!current) return <EmptyWorkout className="min-h-80 justify-center" />;
   const { exercise, sets, prs, activeSet, allDone } = current;
 
   return (

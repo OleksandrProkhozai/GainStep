@@ -32,6 +32,8 @@ export interface ExerciseSession {
   workoutId: string;
   startedAt: string;
   sets: SetResult[];
+  /** Зал тренування (workouts.gym_id; null — перший створений зал). */
+  gymId?: string | null;
 }
 
 /**

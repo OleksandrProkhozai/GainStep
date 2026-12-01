@@ -34,6 +34,9 @@ export function buildLocalWorkoutInit(
     planStored: false,
     created: false,
     programDayId: day.id,
+    // Історія й крок у кеші — для активного залу на момент збирання.
+    gymId: kit.gymId ?? null,
+    gyms: kit.gyms ?? [],
   };
 }
 

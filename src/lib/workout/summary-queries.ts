@@ -7,6 +7,8 @@ import { buildWorkoutSummary, type SummaryExerciseInput, type WorkoutSummary } f
 import { localizedName } from "@/lib/i18n/names";
 import { getTemplateNames, templateName } from "@/lib/programs/template-names";
 import { hasPlanChanges, parsePlan, planChanges, progressionParams } from "./plan";
+import { findGym, loadGyms } from "@/lib/gyms/queries";
+import { exerciseIncrement, gymScope } from "@/lib/gyms/rules";
 
 type Client = SupabaseClient<Database>;
 
@@ -61,11 +63,11 @@ export async function loadWorkoutSummary(
   /** Одиниці користувача — крок "Наступного разу" (lb: 5 lb). */
   unit: WeightUnit = "kg",
 ): Promise<LoadSummaryResult> {
-  const [workoutRes, setsRes, templateNames] = await Promise.all([
+  const [workoutRes, setsRes, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("workouts")
       .select(
-        `id, name, status, started_at, finished_at, notes, program_day_id, exercise_plan,
+        `id, name, status, started_at, finished_at, notes, program_day_id, exercise_plan, gym_id,
          program_day:program_days (
            name,
            program_exercises ( exercise_id, position, target_sets, rep_min, rep_max, exercises ( name, name_uk ) ),
@@ -88,6 +90,7 @@ export async function loadWorkoutSummary(
       .order("exercise_position")
       .order("set_number"),
     getTemplateNames(supabase),
+    loadGyms(supabase, userId),
   ]);
   if (workoutRes.error) throw workoutRes.error;
   // Стандартні назви копій шаблонів і тренувань — мовою інтерфейсу.
@@ -100,6 +103,9 @@ export async function loadWorkoutSummary(
 
   const day = workout.program_day;
   const plan = parsePlan(workout.exercise_plan);
+  // Зал тренування: тренажери й блоки — історія і крок цього залу.
+  const scope = gymScope(gymCtx.gyms, workout.gym_id);
+  const gym = findGym(gymCtx, scope?.gymId);
   // Параметри прогресії: склад тренування → день програми → значення доданої вправи.
   const paramsOf = progressionParams(plan, day?.program_exercises ?? []);
 
@@ -114,7 +120,10 @@ export async function loadWorkoutSummary(
       name: localizedName(s.exercise, locale),
       muscleGroup: s.exercise.muscle_group,
       ...paramsOf(s.exercise_id),
-      increment: Number(s.exercise.weight_increment),
+      increment: exerciseIncrement(
+        { equipment: s.exercise.equipment, weightIncrement: Number(s.exercise.weight_increment) },
+        gym,
+      ),
       equipment: s.exercise.equipment,
     });
   }
@@ -133,7 +142,7 @@ export async function loadWorkoutSummary(
     loadExerciseHistory(supabase, [...seen], {
       startedAtOrBefore: workout.started_at,
       excludeWorkoutId: workout.id,
-    }),
+    }, scope),
     workout.program_day_id
       ? supabase
           .from("workouts")

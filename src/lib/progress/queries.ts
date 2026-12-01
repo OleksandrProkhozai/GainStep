@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { localizedName } from "@/lib/i18n/names";
 import type { Database } from "@/types/database.types";
 import type { BodyWeightEntry } from "./body-weight";
+import { loadGyms } from "@/lib/gyms/queries";
+import { defaultGym, resolveGymId, type Gym } from "@/lib/gyms/rules";
 import {
   buildExerciseHistories,
   personalRecords,
@@ -20,6 +22,9 @@ export type ProgressData = {
   weeklyVolume: WeekVolume[];
   /** Від найстаршого до найновішого. */
   bodyWeight: BodyWeightEntry[];
+  /** Зали: перемикач над графіком тренажерів і назва залу в рекордах. */
+  gyms: Gym[];
+  activeGymId: string | null;
 };
 
 /** PostgREST віддає щонайбільше 1000 рядків за запит — читаємо сторінками. */
@@ -40,10 +45,11 @@ export async function getProgressData(
   /** Мова назв системних вправ (name_uk). */
   locale = "en",
 ): Promise<ProgressData> {
-  const [bodyWeight, sets] = await Promise.all([
+  const [bodyWeight, gymCtx] = await Promise.all([
     getBodyWeightEntries(supabase, userId),
-    getAllCompletedSets(supabase, userId, locale),
+    loadGyms(supabase, userId),
   ]);
+  const sets = await getAllCompletedSets(supabase, userId, locale, defaultGym(gymCtx.gyms)?.id ?? null);
 
   const exercises = buildExerciseHistories(sets);
 
@@ -52,6 +58,8 @@ export async function getProgressData(
     records: personalRecords(exercises),
     weeklyVolume: weeklyVolume(sets, now, VOLUME_WEEKS),
     bodyWeight,
+    gyms: gymCtx.gyms,
+    activeGymId: gymCtx.activeId,
   };
 }
 
@@ -73,14 +81,20 @@ async function getBodyWeightEntries(supabase: Client, userId: string): Promise<B
   return result;
 }
 
-async function getAllCompletedSets(supabase: Client, userId: string, locale: string): Promise<ProgressSet[]> {
+async function getAllCompletedSets(
+  supabase: Client,
+  userId: string,
+  locale: string,
+  /** Перший зал: тренування без залу (gym_id = null) належать йому. */
+  defaultGymId: string | null,
+): Promise<ProgressSet[]> {
   const result: ProgressSet[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE;
     const { data, error } = await supabase
       .from("workout_sets")
       .select(
-        "id, weight, reps, exercise_id, workout_id, exercises ( name, name_uk, muscle_group ), workouts!inner ( started_at, status, user_id )",
+        "id, weight, reps, exercise_id, workout_id, exercises ( name, name_uk, muscle_group, equipment ), workouts!inner ( started_at, status, user_id, gym_id )",
       )
       .eq("is_completed", true)
       .eq("workouts.status", "completed")
@@ -98,6 +112,8 @@ async function getAllCompletedSets(supabase: Client, userId: string, locale: str
         startedAt: s.workouts.started_at,
         weight: Number(s.weight),
         reps: s.reps,
+        equipment: s.exercises?.equipment,
+        gymId: resolveGymId(s.workouts.gym_id, defaultGymId),
       });
     }
     if (data.length < PAGE_SIZE) break;

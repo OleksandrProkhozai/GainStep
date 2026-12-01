@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import type { PersonalRecord } from "@/lib/progress/derive";
 import { toDisplayWeight, type WeightUnit } from "@/lib/units";
 import { Card, CardTitle, useProgressFormat } from "./parts";
+import { gymDisplayName, showGyms, type Gym } from "@/lib/gyms/rules";
 
 /** Рекорд вважається новим упродовж тижня. */
 const NEW_FOR_MS = 7 * 24 * 60 * 60 * 1000;
@@ -13,13 +14,21 @@ export function RecordsCard({
   records,
   unit,
   now,
+  gyms = [],
 }: {
   records: PersonalRecord[];
   unit: WeightUnit;
   now: number;
+  /** Зали: рекорди тренажерів — з назвою залу (лише з двома і більше). */
+  gyms?: Gym[];
 }) {
   const t = useTranslations("progress.records");
   const pf = useProgressFormat();
+  const gymName = (gymId: string | null | undefined) => {
+    if (!gymId || !showGyms(gyms)) return null;
+    const gym = gyms.find((g) => g.id === gymId);
+    return gym ? gymDisplayName(gym.name, pf.locale) : null;
+  };
   const w = (kg: number) => `${pf.number(toDisplayWeight(kg, unit))} ${pf.unit(unit)}`;
   return (
     <Card>
@@ -38,10 +47,13 @@ export function RecordsCard({
             const isNew = now - r.t < NEW_FOR_MS;
             return (
               <li
-                key={r.exerciseId}
+                key={`${r.exerciseId}:${r.gymId ?? ""}`}
                 className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-3"
               >
-                <p className="truncate text-sm font-semibold">{r.name}</p>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{r.name}</p>
+                  {gymName(r.gymId) && <p className="truncate text-xs text-muted-foreground">{gymName(r.gymId)}</p>}
+                </div>
                 <div className="text-right">
                   <p className="text-sm font-medium whitespace-nowrap">
                     {w(r.weight)} × {r.reps}

@@ -14,6 +14,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useWeightFormat } from "@/components/i18n/use-format";
 import { WhyWeight } from "@/components/progression/why-weight";
+import { useNoGymHistory } from "./gym";
 import { cn } from "@/lib/utils";
 import { isPureBodyweight, type Suggestion } from "@/lib/progression";
 import { explainSuggestion } from "@/lib/progression-explain";
@@ -97,6 +98,8 @@ export function SuggestionBanner({
   const why = explainSuggestion({ ...progressionInput(exercise, unit), unit }, suggestion, locale);
   // Вправа з власною вагою: вага не змінюється — прогресія в повтореннях.
   const bodyweight = isPureBodyweight(exercise.equipment, exercise.history);
+  // Тренажер / блок без історії в цьому залі (лише з двома і більше залами).
+  const noGymHistory = useNoGymHistory(exercise);
   let text: string;
   let tone: string;
   let reason: string | null;
@@ -118,12 +121,13 @@ export function SuggestionBanner({
       tone = "bg-foreground/10 text-foreground";
       break;
     default:
-      text = tr(r.key, r.values);
+      text = noGymHistory?.title ?? tr(r.key, r.values);
       tone = "bg-foreground/10 text-foreground";
   }
 
   // Для 'none' пояснення вже на самій плашці.
   if (bodyweight) reason = tr("bodyweight", { repMax: exercise.repMax });
+  else if (noGymHistory && suggestion.action === "none") reason = noGymHistory.elsewhere;
   else reason = suggestion.action === "none" ? null : tr(r.key, r.values);
 
   return (
