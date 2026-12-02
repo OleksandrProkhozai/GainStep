@@ -30,6 +30,12 @@ import type { WeightUnit } from "@/lib/units";
  */
 export const PLAN_KEY = "__plan__";
 
+/**
+ * Ключ останньої активності (workouts.last_activity_at) у черзі синхронізації:
+ * зміна підходів і "Продовжити" відсувають автозавершення (auto-finish.ts).
+ */
+export const ACTIVITY_KEY = "__activity__";
+
 /** Прибрана вправа — для "Повернути" в toast. */
 export interface RemovedExercise {
   exercise: WorkoutExercise;
@@ -87,6 +93,11 @@ export interface WorkoutState {
   rest: RestTimer;
   notes: string;
   /**
+   * Остання активність на пристрої, ISO: зміна підходів або "Продовжити"
+   * (виконання підходу — ще й completed_at). null — ще не було.
+   */
+  lastActivityAt: string | null;
+  /**
    * Черга синхронізації: exerciseId → лічильник змін. Після успішної
    * відправки вправа видаляється з черги, лише якщо за час запиту
    * лічильник не змінився (інакше нові зміни відправляться наступним колом).
@@ -119,6 +130,8 @@ export interface WorkoutActions {
   adjustRest: (seconds: number, now: number) => void;
   stopRest: () => void;
   setNotes: (notes: string) => void;
+  /** "Тренування ще триває" — відсуває автозавершення (без зміни підходів). */
+  touchActivity: (now: number) => void;
   /** Позначки синхронізації (викликає модуль sync). */
   ackSynced: (snapshot: Record<string, number>) => void;
   setSyncStatus: (status: SyncStatus) => void;
@@ -163,7 +176,7 @@ export type PersistedWorkout = Pick<
   WorkoutState,
   "workoutId" | "exercises" | "sets" | "currentIndex" | "notes" | "pending"
 > &
-  Partial<Pick<WorkoutState, "meta" | "created" | "programDayId" | "gymId" | "gyms">>;
+  Partial<Pick<WorkoutState, "meta" | "created" | "programDayId" | "gymId" | "gyms" | "lastActivityAt">>;
 
 /**
  * Збережений стан тренування з localStorage без створення стору
@@ -197,6 +210,7 @@ export function parsePersistedWorkout(raw: string | null, workoutId: string): Pe
       programDayId: state.programDayId,
       gymId: state.gymId,
       gyms: state.gyms,
+      lastActivityAt: typeof state.lastActivityAt === "string" ? state.lastActivityAt : null,
       workoutId,
       exercises: state.exercises,
       sets: state.sets,
@@ -232,6 +246,7 @@ export function initFromPersisted(state: PersistedWorkout, fallbackName: string)
     programDayId: state.programDayId ?? null,
     gymId: state.gymId ?? null,
     gyms: state.gyms ?? [],
+    lastActivityAt: state.lastActivityAt ?? null,
   };
 }
 
@@ -265,6 +280,12 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
 
         const findSet = (clientId: string) => get().sets.find((s) => s.clientId === clientId);
 
+        /** Позначка активності (зміна підходів): час + черга синхронізації. */
+        const activity = (pending: Record<string, number>, now = Date.now()) => ({
+          lastActivityAt: new Date(now).toISOString(),
+          pending: { ...pending, [ACTIVITY_KEY]: (pending[ACTIVITY_KEY] ?? 0) + 1 },
+        });
+
         /**
          * Зміна складу: у черзі — сам склад і всі вправи з рядками в базі
          * (у них змінився exercise_position — порядок на підсумку й в історії).
@@ -290,6 +311,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
           expandedSetId: null,
           rest: IDLE_REST,
           notes: init.notes,
+          lastActivityAt: init.lastActivityAt ?? null,
           pending: {},
           syncStatus: "saved",
 
@@ -305,7 +327,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             const target = findSet(clientId);
             if (!target) return;
             const sets = applyWeight(get().sets, clientId, clampWeightKg(weightKg));
-            set((s) => ({ sets, pending: bump(s.pending, target.exerciseId, sets) }));
+            set((s) => ({ sets, ...activity(bump(s.pending, target.exerciseId, sets)) }));
           },
 
           setReps: (clientId, reps) => {
@@ -314,7 +336,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             const sets = get().sets.map((s) =>
               s.clientId === clientId ? { ...s, reps: clampReps(reps) } : s,
             );
-            set((s) => ({ sets, pending: bump(s.pending, target.exerciseId, sets) }));
+            set((s) => ({ sets, ...activity(bump(s.pending, target.exerciseId, sets)) }));
           },
 
           complete: (clientId, now) => {
@@ -328,7 +350,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             set((s) => ({
               sets,
               expandedSetId: null,
-              pending: bump(s.pending, target.exerciseId, sets),
+              ...activity(bump(s.pending, target.exerciseId, sets), now),
             }));
             return get().exercises.find((e) => e.exerciseId === target.exerciseId) ?? null;
           },
@@ -339,13 +361,13 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             const sets = get().sets.map((s) =>
               s.clientId === clientId ? { ...s, isCompleted: false, completedAt: null } : s,
             );
-            set((s) => ({ sets, pending: bump(s.pending, target.exerciseId, sets) }));
+            set((s) => ({ sets, ...activity(bump(s.pending, target.exerciseId, sets)) }));
           },
 
           addSet: (exerciseId) => {
             const exercise = get().exercises.find((e) => e.exerciseId === exerciseId);
             if (!exercise) return;
-            set((s) => ({ sets: appendSet(s.sets, exercise, undefined, unit) }));
+            set((s) => ({ sets: appendSet(s.sets, exercise, undefined, unit), ...activity(s.pending) }));
           },
 
           deleteSet: (clientId) => {
@@ -357,7 +379,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             set((s) => ({
               sets,
               expandedSetId: null,
-              pending: bump(s.pending, target.exerciseId, before),
+              ...activity(bump(s.pending, target.exerciseId, before)),
             }));
           },
 
@@ -464,6 +486,8 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
 
           setNotes: (notes) => set({ notes: notes.slice(0, 2000) }),
 
+          touchActivity: (now) => set((s) => activity(s.pending, now)),
+
           ackSynced: (snapshot) =>
             set((s) => {
               const pending = { ...s.pending };
@@ -514,6 +538,7 @@ export function createWorkoutStore(init: WorkoutInit, unit: WeightUnit = "kg") {
             expandedSetId: rest.expandedSetId,
             rest: rest.rest,
             notes: rest.notes,
+            lastActivityAt: rest.lastActivityAt,
             pending: rest.pending,
           };
         },

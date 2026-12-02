@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { isLocale, type Locale } from "@/i18n/config";
 import { REST_LIMITS } from "@/lib/profile/schema";
+import { toAutoFinishMinutes } from "@/lib/workout/auto-finish";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -35,6 +36,8 @@ export const getSession = cache(async function getSession() {
     minRestSeconds: profile?.min_rest_seconds ?? REST_LIMITS.fallback,
     /** "Довший відпочинок між вправами" (за замовчуванням увімкнено). */
     transitionRestEnabled: profile?.transition_rest_enabled ?? TRANSITION_REST_FALLBACK,
+    /** Автозавершення тренування, хв (30 / 60 / 90 / 120); null — вимкнено. */
+    autoFinishMinutes: toAutoFinishMinutes(profile?.auto_finish_minutes),
     /** null — колонки ще немає (міграцію i18n не застосовано). */
     locale: (isLocale(profile?.locale) ? profile.locale : null) as Locale | null,
   };
@@ -58,17 +61,35 @@ type ProfileRow = {
   display_name: string | null;
   onboarded_at: string | null;
   unit: "kg" | "lb";
-  experience: "beginner" | "intermediate" | null;
+  experience: "beginner" | "intermediate" | "advanced" | null;
   goal: "strength" | "hypertrophy" | null;
   min_rest_seconds: number;
   locale: string | null;
   transition_rest_enabled: boolean;
+  auto_finish_minutes: number | null;
 };
 
 /** Значення без міграції transition_rest — як default у базі (увімкнено). */
 const TRANSITION_REST_FALLBACK = true;
 
 async function loadProfile(supabase: Supabase, userId: string): Promise<ProfileRow | null> {
+  const full = await supabase
+    .from("profiles")
+    .select(
+      "display_name, onboarded_at, unit, experience, goal, min_rest_seconds, locale, transition_rest_enabled, auto_finish_minutes",
+    )
+    .eq("id", userId)
+    .maybeSingle();
+  if (full.error?.code !== "42703") return full.data;
+  // Міграцію auto_finish ще не застосовано — автозавершення вимкнене.
+  const noAutoFinish = await loadProfileWithoutAutoFinish(supabase, userId);
+  return noAutoFinish ? { ...noAutoFinish, auto_finish_minutes: null } : null;
+}
+
+async function loadProfileWithoutAutoFinish(
+  supabase: Supabase,
+  userId: string,
+): Promise<Omit<ProfileRow, "auto_finish_minutes"> | null> {
   const full = await supabase
     .from("profiles")
     .select("display_name, onboarded_at, unit, experience, goal, min_rest_seconds, locale, transition_rest_enabled")
@@ -83,7 +104,7 @@ async function loadProfile(supabase: Supabase, userId: string): Promise<ProfileR
 async function loadLegacyProfile(
   supabase: Supabase,
   userId: string,
-): Promise<Omit<ProfileRow, "transition_rest_enabled"> | null> {
+): Promise<Omit<ProfileRow, "transition_rest_enabled" | "auto_finish_minutes"> | null> {
   const res = await supabase
     .from("profiles")
     .select("display_name, onboarded_at, unit, experience, goal, min_rest_seconds, locale")

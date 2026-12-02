@@ -41,7 +41,16 @@ function ActiveBadge({ className }: { className?: string }) {
  * (md+ — pill-кнопка, телефон — меню «…»); перемикання оптимістичне
  * (ActiveProgramProvider). Шаблони активними не стають — лише «Використати».
  */
-export function ProgramList({ data, selectedId }: { data: ProgramsList; selectedId: string | null }) {
+export function ProgramList({
+  data,
+  selectedId,
+  recommendedTemplateId = null,
+}: {
+  data: ProgramsList;
+  selectedId: string | null;
+  /** Шаблон, рекомендований за досвідом (recommendTemplateId) — бейдж «Рекомендовано». */
+  recommendedTemplateId?: string | null;
+}) {
   const t = useTranslations("programs.list");
   const meta = (p: ProgramCard) => t("meta", { days: p.days.length, exercises: p.exerciseCount });
   const schedule = useScheduleText();
@@ -139,7 +148,16 @@ export function ProgramList({ data, selectedId }: { data: ProgramsList; selected
                   <span className="mt-0.5 block text-[13px] text-muted-foreground">
                     {schedule(tpl.daysPerWeek, tpl.days.length)}
                   </span>
-                  {tpl.level && <LevelBadge level={tpl.level} className="mt-1" />}
+                  {(tpl.level || tpl.id === recommendedTemplateId) && (
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {tpl.id === recommendedTemplateId && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-accent-text">
+                          {t("recommended")}
+                        </span>
+                      )}
+                      {tpl.level && <LevelBadge level={tpl.level} />}
+                    </span>
+                  )}
                 </span>
               </Link>
               <form action={cloneTemplate.bind(null, tpl.id)} className="shrink-0 self-center">

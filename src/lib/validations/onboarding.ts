@@ -46,7 +46,7 @@ export const onboardingSchema = z
   .object({
     weight,
     unit,
-    experience: z.enum(["beginner", "intermediate"]),
+    experience: z.enum(["beginner", "intermediate", "advanced"]),
     goal: z.enum(["strength", "hypertrophy"]),
     // z.guid(), а не z.uuid(): id шаблонів у seed не відповідають RFC-версії.
     templateId: z.guid().nullable(),

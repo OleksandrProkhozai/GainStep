@@ -8,6 +8,7 @@
 import { z } from "@/lib/validations/zod-codes";
 import { inputToKg, kgToUnit, type WeightUnit } from "@/lib/units";
 import { REPS_MAX, WEIGHT_MAX_KG } from "@/lib/workout/derive";
+import { validateWorkoutTimes, type WorkoutTimesError } from "@/lib/workout/auto-finish";
 
 export const NOTES_MAX = 2000;
 
@@ -30,7 +31,26 @@ export const editWorkoutSchema = z.object({
     .min(1, "workoutNeedsExercise"),
   notes: z.string().trim().max(NOTES_MAX, "notesTooLong"),
   startedAt: z.iso.datetime({ offset: true, error: "dateInvalid" }),
+  finishedAt: z.iso.datetime({ offset: true, error: "dateInvalid" }),
 });
+
+/** Помилка часу (auto-finish.ts) → поле форми і код повідомлення errors.*. */
+export const TIME_ERRORS: Record<WorkoutTimesError, { field: "date" | "finish"; code: string }> = {
+  startInvalid: { field: "date", code: "dateInvalid" },
+  finishInvalid: { field: "finish", code: "dateInvalid" },
+  startInFuture: { field: "date", code: "workoutStartFuture" },
+  finishBeforeStart: { field: "finish", code: "workoutFinishBeforeStart" },
+  finishInFuture: { field: "finish", code: "workoutFinishFuture" },
+};
+
+/**
+ * Перевірка початку й завершення (клієнт і server action): поле і код
+ * errors.*, або null. Межі — як у save_workout_sets.
+ */
+export function checkWorkoutTimes(startedAt: string, finishedAt: string, now: number) {
+  const error = validateWorkoutTimes(startedAt, finishedAt, now);
+  return error ? TIME_ERRORS[error] : null;
+}
 
 export type EditWorkoutInput = z.infer<typeof editWorkoutSchema>;
 
@@ -60,9 +80,12 @@ export interface DraftExercise {
 export interface EditDraft {
   exercises: DraftExercise[];
   notes: string;
-  /** "YYYY-MM-DD" і "HH:mm" у поясі користувача. */
+  /** Початок: "YYYY-MM-DD" і "HH:mm" у поясі користувача. */
   date: string;
   time: string;
+  /** Завершення — так само. */
+  finishDate: string;
+  finishTime: string;
 }
 
 /** Помилки по полях: "<setKey>.weight" | "<setKey>.reps" | "<exerciseId>.sets" | "notes" | "date". */
@@ -84,7 +107,7 @@ export function parseEditDraft(
   draft: EditDraft,
   unit: WeightUnit,
 ):
-  | { ok: true; value: Omit<EditWorkoutInput, "workoutId" | "startedAt"> }
+  | { ok: true; value: Omit<EditWorkoutInput, "workoutId" | "startedAt" | "finishedAt"> }
   | { ok: false; errors: DraftErrors } {
   const errors: DraftErrors = {};
   const maxInUnit = kgToUnit(WEIGHT_MAX_KG, unit);
@@ -114,6 +137,9 @@ export function parseEditDraft(
   if (draft.exercises.length === 0) errors.exercises = "workoutNeedsExercise";
   if (draft.notes.trim().length > NOTES_MAX) errors.notes = "notesTooLong";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || !/^\d{2}:\d{2}$/.test(draft.time)) errors.date = "dateInvalid";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.finishDate) || !/^\d{2}:\d{2}$/.test(draft.finishTime)) {
+    errors.finish = "dateInvalid";
+  }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, value: { exercises, notes: draft.notes.trim() } };

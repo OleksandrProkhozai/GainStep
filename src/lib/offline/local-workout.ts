@@ -87,6 +87,8 @@ export function buildLocalSummary(
       equipment: e.equipment,
       history: e.history,
       best: e.best,
+      ...(e.incrementMultiplier !== undefined && { incrementMultiplier: e.incrementMultiplier }),
+      ...(e.confirmSessions !== undefined && { confirmSessions: e.confirmSessions }),
     })),
     sets,
     previous: null,

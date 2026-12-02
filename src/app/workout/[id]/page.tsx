@@ -25,7 +25,7 @@ export default async function WorkoutPage({ params }: PageProps<"/workout/[id]">
   if (!z.guid().safeParse(id).success) notFound();
 
   const [supabase, locale] = await Promise.all([createClient(), getLocale()]);
-  const result = await loadWorkout(supabase, id, user.id, locale);
+  const result = await loadWorkout(supabase, id, user.id, locale, user.experience);
   // Немає в базі — можливо, почате без мережі й ще не синхронізоване:
   // екран зі стору пристрою (черга створить рядок), інакше 404.
   if (result.kind === "not-found") return <LocalWorkout workoutId={id} onlyUncreated fallback={<CallNotFound />} />;

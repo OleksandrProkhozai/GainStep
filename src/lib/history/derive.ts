@@ -89,6 +89,8 @@ export interface HistoryWorkout {
   programDayId: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /** Завершено автоматично (забуте тренування) — бейдж і "Змінити час завершення". */
+  autoFinished: boolean;
   notes: string;
   /** Календарний день у поясі користувача. */
   dayKey: string;
@@ -109,6 +111,8 @@ export interface RawHistoryWorkout {
   programDayId: string | null;
   startedAt: string;
   finishedAt: string | null;
+  /** workouts.auto_finished; старі дані — без поля. */
+  autoFinished?: boolean;
   notes: string | null;
   dayKey: string;
   gymId?: string | null;
@@ -215,6 +219,7 @@ export function assembleWorkout(
     programDayId: raw.programDayId,
     startedAt: raw.startedAt,
     finishedAt: raw.finishedAt,
+    autoFinished: raw.autoFinished ?? false,
     notes: raw.notes ?? "",
     dayKey: raw.dayKey,
     gymId: raw.gymId ?? null,

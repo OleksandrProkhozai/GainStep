@@ -81,26 +81,31 @@ async function getBodyWeightEntries(supabase: Client, userId: string): Promise<B
   return result;
 }
 
-async function getAllCompletedSets(
+/**
+ * Виконані підходи завершених тренувань користувача (сторінками по 1000).
+ * `since` — лише тренування, що почалися не раніше (ISO): дашборду досить року.
+ */
+export async function getAllCompletedSets(
   supabase: Client,
   userId: string,
   locale: string,
   /** Перший зал: тренування без залу (gym_id = null) належать йому. */
   defaultGymId: string | null,
+  since?: string,
 ): Promise<ProgressSet[]> {
   const result: ProgressSet[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE;
-    const { data, error } = await supabase
+    let query = supabase
       .from("workout_sets")
       .select(
-        "id, weight, reps, exercise_id, workout_id, exercises ( name, name_uk, muscle_group, equipment ), workouts!inner ( started_at, status, user_id, gym_id )",
+        "id, weight, reps, exercise_id, workout_id, exercises ( name, name_uk, muscle_group, equipment, is_compound, image_path, owner_id, weight_increment ), workouts!inner ( started_at, status, user_id, gym_id )",
       )
       .eq("is_completed", true)
       .eq("workouts.status", "completed")
-      .eq("workouts.user_id", userId)
-      .order("id")
-      .range(from, from + PAGE_SIZE - 1);
+      .eq("workouts.user_id", userId);
+    if (since) query = query.gte("workouts.started_at", since);
+    const { data, error } = await query.order("id").range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
 
     for (const s of data) {
@@ -114,6 +119,12 @@ async function getAllCompletedSets(
         reps: s.reps,
         equipment: s.exercises?.equipment,
         gymId: resolveGymId(s.workouts.gym_id, defaultGymId),
+        ...(s.exercises && {
+          isCompound: s.exercises.is_compound,
+          imagePath: s.exercises.image_path,
+          custom: s.exercises.owner_id !== null,
+          weightIncrement: Number(s.exercises.weight_increment),
+        }),
       });
     }
     if (data.length < PAGE_SIZE) break;

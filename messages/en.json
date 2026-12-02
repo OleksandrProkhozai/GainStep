@@ -51,7 +51,8 @@
       },
       "experience": {
         "beginner": "Beginner",
-        "intermediate": "Intermediate"
+        "intermediate": "Intermediate",
+        "advanced": "Advanced"
       },
       "goal": {
         "strength": "Strength",
@@ -206,7 +207,9 @@
     "gymDeleteFailed": "Couldn’t delete the gym. Please try again.",
     "gymLastCannotDelete": "You can’t delete your last gym",
     "gymNotFound": "Gym not found",
-    "gymsNotSetUp": "Gyms aren’t set up yet: apply the database migration."
+    "gymsNotSetUp": "Gyms aren’t set up yet: apply the database migration.",
+    "workoutFinishBeforeStart": "The finish must be later than the start",
+    "workoutFinishFuture": "The finish time can’t be in the future"
   },
   "auth": {
     "meta": {
@@ -295,7 +298,8 @@
     },
     "levels": {
       "beginner": "Up to 1 year of training",
-      "intermediate": "1+ years of training"
+      "intermediate": "1–3 years of training",
+      "advanced": "3+ years of training"
     },
     "back": "Back",
     "next": "Next",
@@ -360,7 +364,23 @@
       "emptyPeriod": "No workouts with this exercise in this period",
       "e1rm": "Estimated 1RM",
       "emptyCta": "Start a workout",
-      "onePoint": "One more workout with this exercise — and you’ll see a trend line"
+      "change": {
+        "1M": "{value} this month",
+        "3M": "{value} in 3 months",
+        "1Y": "{value} this year"
+      },
+      "bestSet": "Best set: {weight} × {reps} · 1RM ≈ {e1rm}",
+      "nextTime": "Next time: <w>{weight}</w>",
+      "oneSession": "One more workout — and you’ll see a chart",
+      "top": "Top exercises",
+      "workouts": "{count, plural, one {# workout} other {# workouts}}",
+      "showExercise": "Show {name} on the chart",
+      "metric": "Metric",
+      "metrics": {
+        "e1rm": "1RM",
+        "volume": "Volume"
+      },
+      "volume": "Volume per workout"
     }
   },
   "workout": {
@@ -463,7 +483,7 @@
     },
     "addDialog": {
       "title": "Add exercise",
-      "defaults": "{sets} sets × {repMin}–{repMax} reps, rest {rest}",
+      "defaults": "Compound — {compound}, isolation — {isolation} ({goal} goal)",
       "search": "Search exercises",
       "loading": "Loading",
       "empty": "No exercises found",
@@ -492,6 +512,13 @@
     "emptyFinishDialog": {
       "title": "No completed sets",
       "text": "There’s nothing to save yet. Discard this workout, or go back and complete at least one set."
+    },
+    "autoFinish": {
+      "title": "Still training?",
+      "text": "No sets have been checked off for a while. If nothing happens, the workout will finish at {time} — with the time of your last set.",
+      "continue": "Continue",
+      "finishNow": "Finish now",
+      "discarded": "The workout had no completed sets and was discarded"
     }
   },
   "summary": {
@@ -758,7 +785,8 @@
       "templates": "Templates",
       "readOnly": "Read-only",
       "useTemplate": "Use template",
-      "useTemplateNamed": "Use template {name}"
+      "useTemplateNamed": "Use template {name}",
+      "recommended": "Recommended"
     },
     "menu": {
       "label": "Program actions",
@@ -888,7 +916,9 @@
       "namePlaceholder": "Your name",
       "noEmail": "No email",
       "experience": "Experience",
-      "goal": "Goal"
+      "goal": "Goal",
+      "experienceHint": "Affects how fast the weight goes up",
+      "goalHint": "Affects the rep range and rest of new exercises"
     },
     "preferences": {
       "title": "Preferences",
@@ -899,7 +929,16 @@
       "restDecrease": "Decrease rest by 15 seconds",
       "restIncrease": "Increase rest by 15 seconds",
       "transitionRest": "Longer rest between exercises",
-      "transitionRestHint": "5 min after compound, 3 min after isolation"
+      "transitionRestHint": "5 min after compound, 3 min after isolation",
+      "autoFinish": "Auto-finish workout",
+      "autoFinishHint": "If no set is checked off within this time, the workout finishes with the time of your last set.",
+      "autoFinishOptions": {
+        "30": "30 min",
+        "60": "1 h",
+        "90": "1.5 h",
+        "120": "2 h",
+        "off": "Off"
+      }
     },
     "account": {
       "title": "Account",
@@ -912,6 +951,15 @@
       "confirmLabel": "Type <b>{word}</b> to confirm",
       "confirm": "Delete account",
       "deleted": "Account deleted"
+    },
+    "goalAdapt": {
+      "title": "Adapt the active program “{program}” to the “{goal}” goal?",
+      "description": "New exercises already get this goal’s settings. In the active program this changes:",
+      "rest": "rest {from} → {to}",
+      "more": "{count, plural, one {+ # more exercise} other {+ # more exercises}}",
+      "apply": "Apply",
+      "skip": "No, only new exercises",
+      "applied": "“{program}” adapted to the goal"
     }
   },
   "history": {
@@ -1068,8 +1116,7 @@
       "title": "Edit",
       "back": "Back to workout",
       "date": "Date",
-      "time": "Start time",
-      "durationNote": "Duration {duration} stays the same — the end time moves with the start.",
+      "time": "Time",
       "notes": "Note",
       "notesPlaceholder": "How did it go?",
       "weight": "Weight, {unit}",
@@ -1081,7 +1128,11 @@
       "save": "Save",
       "cancel": "Cancel",
       "saved": "Changes saved",
-      "invalid": "Check the highlighted fields"
+      "invalid": "Check the highlighted fields",
+      "start": "Start",
+      "finish": "Finish",
+      "durationLive": "Duration: {duration}",
+      "durationUnknown": "Enter the start and finish to see the duration"
     },
     "share": {
       "text": "My workout in GainStep",
@@ -1203,5 +1254,13 @@
       "label": "Gym",
       "all": "All gyms"
     }
+  },
+  "autoFinish": {
+    "badge": "Finished automatically",
+    "changeFinish": "Change finish time",
+    "finished": "Forgotten workout “{name}” was finished automatically at {time}",
+    "localFinished": "Forgotten workout “{name}” was finished automatically — it will sync when you’re online",
+    "discarded": "Forgotten workout “{name}” had no completed sets and was discarded",
+    "view": "View"
   }
 }

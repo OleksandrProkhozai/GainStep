@@ -3,6 +3,7 @@ import { pickNextDay } from "@/lib/dashboard/queries";
 import type { WeightUnit } from "@/lib/units";
 import type { Database } from "@/types/database.types";
 import { loadExerciseHistory } from "./queries";
+import { progressionTuning, type ExperienceLevel } from "@/lib/training/experience-profile";
 import { buildWorkoutSummary, type SummaryExerciseInput, type WorkoutSummary } from "./summary";
 import { localizedName } from "@/lib/i18n/names";
 import { getTemplateNames, templateName } from "@/lib/programs/template-names";
@@ -33,6 +34,8 @@ export type SummaryPageData = {
   /** Назва дня програми (для "vs last Push"); null — тренування не з програми. */
   dayName: string | null;
   startedAt: string;
+  /** Завершено автоматично (забуте тренування): бейдж і "Змінити час завершення". */
+  autoFinished: boolean;
   notes: string;
   /** Одиниці користувача — з getCurrentUser() (сторінка додає). */
   unit: WeightUnit;
@@ -62,12 +65,14 @@ export async function loadWorkoutSummary(
   locale = "en",
   /** Одиниці користувача — крок "Наступного разу" (lb: 5 lb). */
   unit: WeightUnit = "kg",
+  /** Досвід користувача — профіль прогресії "Наступного разу". */
+  experience?: ExperienceLevel | null,
 ): Promise<LoadSummaryResult> {
   const [workoutRes, setsRes, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("workouts")
       .select(
-        `id, name, status, started_at, finished_at, notes, program_day_id, exercise_plan, gym_id,
+        `id, name, status, started_at, finished_at, auto_finished, notes, program_day_id, exercise_plan, gym_id,
          program_day:program_days (
            name,
            program_exercises ( exercise_id, position, target_sets, rep_min, rep_max, exercises ( name, name_uk ) ),
@@ -84,7 +89,7 @@ export async function loadWorkoutSummary(
     supabase
       .from("workout_sets")
       .select(
-        "exercise_id, exercise_position, set_number, weight, reps, is_completed, exercise:exercises ( id, name, name_uk, weight_increment, muscle_group, equipment )",
+        "exercise_id, exercise_position, set_number, weight, reps, is_completed, exercise:exercises ( id, name, name_uk, weight_increment, muscle_group, equipment, is_compound )",
       )
       .eq("workout_id", workoutId)
       .order("exercise_position")
@@ -125,6 +130,11 @@ export async function loadWorkoutSummary(
         gym,
       ),
       equipment: s.exercise.equipment,
+      ...progressionTuning(experience, {
+        isCompound: s.exercise.is_compound,
+        muscleGroup: s.exercise.muscle_group,
+        name: s.exercise.name,
+      }),
     });
   }
 
@@ -227,6 +237,7 @@ export async function loadWorkoutSummary(
       programName: day?.program ? tn(day.program.name) : null,
       dayName: day ? tn(day.name) : null,
       startedAt: workout.started_at,
+      autoFinished: workout.auto_finished,
       notes: workout.notes ?? "",
       summary,
       nextUp,

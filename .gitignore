@@ -47,3 +47,6 @@ next-env.d.ts
 public/sw.js
 public/sw.js.map
 public/swe-worker-*.js
+
+# скріншоти для пояснювальної записки (npm run shots:*)
+/screenshots/

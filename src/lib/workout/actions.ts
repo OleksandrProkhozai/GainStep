@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/auth/session";
 import { saveProgramSchema } from "@/lib/programs/schema";
 import {
   applyChangesToDay,
@@ -17,6 +18,8 @@ import {
 import { EMPTY_WORKOUT_NAME } from "./empty";
 import { loadGyms } from "@/lib/gyms/queries";
 import { loadExercisesForGym, loadOfflineKit, type GymExerciseUpdate, type OfflineKit } from "./queries";
+import { getTemplateNames, templateName } from "@/lib/programs/template-names";
+import { finishStaleWorkouts, recentAutoFinished } from "./auto-finish-server";
 
 /** error — код повідомлення (errors.*); текст підставляє клієнт. */
 export type WorkoutActionResult = { error: string };
@@ -52,6 +55,8 @@ async function gymForNewWorkout(supabase: Supabase, userId: string, wanted?: str
 export async function startWorkout(programDayId: string, _formData?: FormData) {
   void _formData;
   const { supabase, userId } = await requireUser();
+  // Забуте тренування не продовжуємо — спершу завершуємо його автоматично.
+  await finishStaleWorkouts(supabase, userId);
 
   const { data: active, error: activeError } = await supabase
     .from("workouts")
@@ -102,6 +107,7 @@ export async function startWorkout(programDayId: string, _formData?: FormData) {
  */
 export async function startEmptyWorkout(): Promise<WorkoutActionResult> {
   const { supabase, userId } = await requireUser();
+  await finishStaleWorkouts(supabase, userId);
 
   const { data: active, error: activeError } = await supabase
     .from("workouts")
@@ -176,12 +182,18 @@ export type FinishResult = { ok: true } | { ok: false; error: string };
  * тож повторна відправка з черги безпечна. Без redirect — навігацію
  * робить клієнт (з черги дія викликається у фоні).
  * finishedAt — коли користувач натиснув "Завершити" (могло бути офлайн).
+ *
+ * auto — автозавершення забутого тренування (екран тренування, офлайн-черга):
+ * позначка auto_finished, а без жодного виконаного підходу тренування
+ * скасовується (видаляється), а не зберігається порожнім.
  */
 export async function finishWorkout(
   workoutId: string,
   notes: string,
   finishedAt?: string,
+  options?: { auto?: boolean },
 ): Promise<FinishResult> {
+  const auto = options?.auto === true;
   const { supabase, userId } = await requireUser();
   if (!idSchema.safeParse(workoutId).success) return { ok: false, error: "workoutNotFound" };
   const parsedNotes = notesSchema.safeParse(typeof notes === "string" ? notes.trim() : "");
@@ -198,6 +210,33 @@ export async function finishWorkout(
     return { ok: false, error: "workoutFinishFailed" };
   }
   if (!workout) return { ok: false, error: "workoutNotFound" };
+
+  if (workout.status === "in_progress" && auto) {
+    const { count, error: countError } = await supabase
+      .from("workout_sets")
+      .select("id", { count: "exact", head: true })
+      .eq("workout_id", workoutId)
+      .eq("is_completed", true);
+    if (countError) {
+      console.error("finishWorkout: count sets", countError);
+      return { ok: false, error: "workoutFinishFailed" };
+    }
+    if (!count) {
+      const { error: discardError } = await supabase
+        .from("workouts")
+        .delete()
+        .eq("id", workoutId)
+        .eq("user_id", userId)
+        .eq("status", "in_progress");
+      if (discardError) {
+        console.error("finishWorkout: auto discard", discardError);
+        return { ok: false, error: "workoutFinishFailed" };
+      }
+      revalidatePath("/");
+      revalidatePath("/workouts");
+      return { ok: true };
+    }
+  }
 
   if (workout.status === "in_progress") {
     const { error: deleteError } = await supabase
@@ -216,6 +255,7 @@ export async function finishWorkout(
         status: "completed",
         finished_at: clampClientTime(finishedAt, workout.started_at),
         notes: parsedNotes.data || null,
+        ...(auto && { auto_finished: true }),
       })
       .eq("id", workoutId)
       .eq("status", "in_progress");
@@ -230,6 +270,47 @@ export async function finishWorkout(
   revalidatePath("/progress");
   revalidatePath(`/workout/${workoutId}/summary`);
   return { ok: true };
+}
+
+export type AutoFinishNotice = {
+  /** Завершені автоматично (зараз або раніше, зокрема pg_cron) — для одноразового toast. */
+  finished: { id: string; name: string; finishedAt: string }[];
+  /** Щойно скасовані (без виконаних підходів). */
+  discarded: { id: string; name: string }[];
+  /** Щось змінилось саме зараз — клієнт оновлює сторінку (банер "Тренування триває"). */
+  changed: boolean;
+};
+
+/**
+ * Перевірка забутого тренування при відкритті застосунку (AutoFinishNotice
+ * у layout): завершує / скасовує забуті тренування і повертає нещодавно
+ * завершені автоматично — клієнт покаже toast один раз (пам'ятає id).
+ * Назви — мовою інтерфейсу.
+ */
+export async function autoFinishStaleWorkout(): Promise<AutoFinishNotice> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const userId = data?.claims?.sub;
+  if (!userId) return { finished: [], discarded: [], changed: false };
+
+  const now = Date.now();
+  const changed = await finishStaleWorkouts(supabase, userId, now);
+  const [recent, names, locale] = await Promise.all([
+    recentAutoFinished(supabase, userId, now),
+    getTemplateNames(supabase),
+    getLocale(),
+  ]);
+  if (changed.length > 0) {
+    revalidatePath("/");
+    revalidatePath("/workouts");
+    revalidatePath("/progress");
+  }
+  const tn = (name: string) => templateName(name, names, locale);
+  return {
+    finished: recent.map((w) => ({ ...w, name: tn(w.name) })),
+    discarded: changed.filter((w) => w.outcome === "discard").map((w) => ({ id: w.id, name: tn(w.name) })),
+    changed: changed.length > 0,
+  };
 }
 
 const createWorkoutSchema = z.object({
@@ -312,8 +393,10 @@ export async function createWorkout(input: {
 export async function getOfflineKit(): Promise<OfflineKit | null> {
   const { supabase, userId } = await requireUser();
   const locale = await getLocale();
+  // Досвід — для профілю прогресії вправ (поза try: redirect не ковтаємо).
+  const { experience } = await getCurrentUser();
   try {
-    return await loadOfflineKit(supabase, userId, locale);
+    return await loadOfflineKit(supabase, userId, locale, experience);
   } catch (error) {
     console.error("getOfflineKit", error);
     return null;

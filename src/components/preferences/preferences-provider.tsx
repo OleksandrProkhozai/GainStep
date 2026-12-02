@@ -3,6 +3,7 @@
 import { createContext, Suspense, use, useEffect, type ReactNode } from "react";
 import { offlineStore } from "@/lib/offline/offline-store";
 import type { WeightUnit } from "@/lib/units";
+import type { Enums } from "@/types/database.types";
 
 /** Налаштування, потрібні клієнтським компонентам. Джерело — getCurrentUser(). */
 export interface ClientPreferences {
@@ -11,6 +12,12 @@ export interface ClientPreferences {
   minRestSeconds: number;
   /** "Довший відпочинок між вправами" (перехідний таймер). */
   transitionRestEnabled: boolean;
+  /** Автозавершення тренування після неактивності, хв; null — вимкнено. Старі кеші — без поля. */
+  autoFinishMinutes?: number | null;
+  /** Ціль (profiles.goal): параметри нових вправ. Старі кеші — без поля. */
+  goal?: Enums<"training_goal"> | null;
+  /** Досвід (profiles.experience): профіль прогресії доданих вправ. Старі кеші — без поля. */
+  experience?: Enums<"experience_level"> | null;
 }
 
 const PreferencesContext = createContext<Promise<ClientPreferences> | null>(null);
@@ -65,6 +72,21 @@ export function useUnit(): WeightUnit {
  */
 export function useMinRest(): number {
   return usePreferences().minRestSeconds;
+}
+
+/** Автозавершення тренування після неактивності, хв (Settings); null — вимкнено. */
+export function useAutoFinishMinutes(): number | null {
+  return usePreferences().autoFinishMinutes ?? null;
+}
+
+/** Ціль тренувань (Settings → Мета); null — не задано (параметри як для маси). */
+export function useGoal(): Enums<"training_goal"> | null {
+  return usePreferences().goal ?? null;
+}
+
+/** Досвід (Settings → Досвід) — профіль прогресії для вправ, доданих на клієнті. */
+export function useExperience(): Enums<"experience_level"> | null {
+  return usePreferences().experience ?? null;
 }
 
 /** Чи вмикати перехідний відпочинок між вправами (Settings → "Довший відпочинок між вправами"). */

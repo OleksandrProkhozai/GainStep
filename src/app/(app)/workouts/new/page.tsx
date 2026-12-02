@@ -8,6 +8,7 @@ import { EmptyWorkoutButton } from "@/components/workouts/empty-workout-button";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getTemplateNames, templateName } from "@/lib/programs/template-names";
 import { createClient } from "@/lib/supabase/server";
+import { finishStaleWorkouts } from "@/lib/workout/auto-finish-server";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("workouts.empty");
@@ -23,6 +24,8 @@ export default async function NewWorkoutPage() {
   const user = await getCurrentUser();
   if (!user.onboarded) redirect("/onboarding");
   const [supabase, locale, t] = await Promise.all([createClient(), getLocale(), getTranslations("workouts")]);
+  // Забуте тренування не пропонуємо продовжити — спершу автозавершення.
+  await finishStaleWorkouts(supabase, user.id);
   const [{ data: active, error }, names] = await Promise.all([
     supabase
       .from("workouts")

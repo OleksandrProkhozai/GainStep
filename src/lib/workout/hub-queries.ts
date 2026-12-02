@@ -5,6 +5,7 @@ import { pickNextDay } from "@/lib/dashboard/queries";
 import { listMyPrograms } from "@/lib/programs/active";
 import { sessionVolume } from "@/lib/metrics";
 import type { Database } from "@/types/database.types";
+import { finishStaleWorkouts } from "./auto-finish-server";
 
 type Client = SupabaseClient<Database>;
 
@@ -53,6 +54,8 @@ export async function getWorkoutsHubData(
   /** Мова назв системних вправ (name_uk). */
   locale = "en",
 ): Promise<WorkoutsHubData> {
+  // Забуте тренування завершується до пошуку активного — банер "Тренування триває" не з'явиться.
+  await finishStaleWorkouts(supabase, userId);
   const [profileRes, activeRes, recentRes, templateNames, myPrograms] = await Promise.all([
     supabase
       .from("profiles")

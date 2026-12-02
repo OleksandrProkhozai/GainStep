@@ -32,6 +32,13 @@ export interface WorkoutExercise {
   isCompound?: boolean;
   /** Власний відпочинок після вправи (program_exercises.transition_rest_seconds); null — авто. */
   transitionRestSeconds?: number | null;
+  /**
+   * Профіль досвіду для алгоритму (experience-profile.ts), обчислений при
+   * завантаженні: множник кроку і кількість тренувань для підтвердження.
+   * Немає поля — поведінка за замовчуванням (старі стани, intermediate).
+   */
+  incrementMultiplier?: number;
+  confirmSessions?: number;
   /** "added" — додана під час тренування (бейдж "Додано"); старі стани без поля — "program". */
   source?: PlanSource;
   /**
@@ -102,6 +109,8 @@ export interface WorkoutInit {
   gymId?: string | null;
   /** Зали користувача — назва в шапці, "Змінити зал", крок доданих вправ. */
   gyms?: Gym[];
+  /** workouts.last_activity_at — остання активність без підходів ("Продовжити"), ISO. */
+  lastActivityAt?: string | null;
 }
 
 /** Параметри за замовчуванням для вправи, доданої під час тренування. */

@@ -15,6 +15,7 @@ import { toDayKey, toTimeKey, zonedTimeToISO } from "@/lib/dates";
 import { saveWorkoutEdits } from "@/lib/history/actions";
 import type { HistoryWorkout } from "@/lib/history/derive";
 import {
+  checkWorkoutTimes,
   NOTES_MAX,
   parseEditDraft,
   type DraftErrors,
@@ -46,13 +47,25 @@ function initialDraft(workout: HistoryWorkout, unit: ReturnType<typeof useWeight
     notes: workout.notes,
     date: toDayKey(workout.startedAt),
     time: toTimeKey(workout.startedAt),
+    finishDate: toDayKey(workout.finishedAt ?? workout.startedAt),
+    finishTime: toTimeKey(workout.finishedAt ?? workout.startedAt),
+  };
+}
+
+/** Початок і завершення з чернетки, ISO; null — поле ще не заповнене до кінця. */
+function draftTimes(draft: EditDraft) {
+  const valid = (d: string, t: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{2}:\d{2}$/.test(t);
+  return {
+    startedAt: valid(draft.date, draft.time) ? zonedTimeToISO(draft.date, draft.time) : null,
+    finishedAt: valid(draft.finishDate, draft.finishTime) ? zonedTimeToISO(draft.finishDate, draft.finishTime) : null,
   };
 }
 
 /**
  * Редагування завершеного тренування: вага (в одиницях користувача) і
- * повторення, "виконано", додати/видалити підхід, нотатка, дата й час
- * початку. Тривалість не змінюється. Збереження — RPC save_workout_sets.
+ * повторення, "виконано", додати/видалити підхід, нотатка, початок і
+ * завершення (дата + час; тривалість перераховується). Завершення —
+ * пізніше за початок і не пізніше за "зараз". Збереження — RPC save_workout_sets.
  */
 export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; today: string }) {
   const t = useTranslations("history.edit");
@@ -70,6 +83,12 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
   const [errors, setErrors] = useState<DraftErrors>({});
   const savedRef = useRef(false);
   const counter = useRef(0);
+  const finishRef = useRef<HTMLInputElement>(null);
+
+  // "Змінити час завершення" (підсумок, історія) веде сюди з #finish — фокус на поле.
+  useEffect(() => {
+    if (window.location.hash === "#finish") finishRef.current?.focus();
+  }, []);
 
   const dirty = JSON.stringify(draft) !== initialJson;
 
@@ -121,13 +140,13 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
     e.preventDefault();
     const parsed = parseEditDraft(draft, fmt.unit);
     const nextErrors: DraftErrors = parsed.ok ? {} : { ...parsed.errors };
-    let startedAt: string | null = null;
-    if (!nextErrors.date) {
-      startedAt = zonedTimeToISO(draft.date, draft.time);
-      if (Date.parse(startedAt) > Date.now()) nextErrors.date = "workoutStartFuture";
+    const { startedAt, finishedAt } = draftTimes(draft);
+    if (startedAt && finishedAt && !nextErrors.date && !nextErrors.finish) {
+      const timeError = checkWorkoutTimes(startedAt, finishedAt, Date.now());
+      if (timeError) nextErrors[timeError.field] = timeError.code;
     }
     setErrors(nextErrors);
-    if (!parsed.ok || Object.keys(nextErrors).length > 0 || !startedAt) {
+    if (!parsed.ok || Object.keys(nextErrors).length > 0 || !startedAt || !finishedAt) {
       toast.error(t("invalid"));
       return;
     }
@@ -135,7 +154,7 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof saveWorkoutEdits>>;
       try {
-        result = await saveWorkoutEdits({ workoutId: workout.id, ...value, startedAt: startedAt! });
+        result = await saveWorkoutEdits({ workoutId: workout.id, ...value, startedAt, finishedAt });
       } catch (error) {
         unstable_rethrow(error);
         toast.error(errorText("workoutSaveFailed"));
@@ -153,6 +172,13 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
 
   const err = (key: string) => errors[key];
 
+  // Тривалість — з полів форми (перераховується під час редагування).
+  const times = draftTimes(draft);
+  const durationMinutes =
+    times.startedAt && times.finishedAt && Date.parse(times.finishedAt) > Date.parse(times.startedAt)
+      ? Math.round((Date.parse(times.finishedAt) - Date.parse(times.startedAt)) / 60_000)
+      : null;
+
   return (
     <form onSubmit={submit} noValidate className="mx-auto w-full max-w-3xl pb-28 md:pb-4">
       <header className="flex items-center gap-3">
@@ -169,42 +195,55 @@ export function WorkoutEditForm({ workout, today }: { workout: HistoryWorkout; t
         </div>
       </header>
 
-      <section className="mt-5 rounded-[20px] border border-foreground/10 bg-card p-4">
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            {t("date")}
-            <input
-              type="date"
-              required
-              max={today}
-              value={draft.date}
-              onChange={(e) => setDraft((d) => ({ ...d, date: e.target.value }))}
-              aria-invalid={Boolean(err("date")) || undefined}
-              aria-describedby={err("date") ? "date-error" : "duration-note"}
-              className={inputBase}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            {t("time")}
-            <input
-              type="time"
-              required
-              value={draft.time}
-              onChange={(e) => setDraft((d) => ({ ...d, time: e.target.value }))}
-              aria-invalid={Boolean(err("date")) || undefined}
-              className={inputBase}
-            />
-          </label>
-        </div>
-        {err("date") ? (
-          <p id="date-error" className="mt-2 text-sm text-destructive">
-            {errorText(err("date"))}
-          </p>
-        ) : (
-          <p id="duration-note" className="mt-2 text-xs text-muted-foreground">
-            {t("durationNote", { duration: durationText(workout.stats.durationMinutes, locale) })}
-          </p>
-        )}
+      <section className="mt-5 space-y-4 rounded-[20px] border border-foreground/10 bg-card p-4">
+        {(
+          [
+            { field: "date", label: t("start"), dateKey: "date", timeKey: "time" },
+            { field: "finish", label: t("finish"), dateKey: "finishDate", timeKey: "finishTime" },
+          ] as const
+        ).map((row) => (
+          <fieldset key={row.field} id={row.field === "finish" ? "finish" : undefined} className="scroll-mt-24">
+            <legend className="mb-1.5 text-sm font-semibold">{row.label}</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                {t("date")}
+                <input
+                  ref={row.field === "finish" ? finishRef : undefined}
+                  type="date"
+                  required
+                  max={today}
+                  value={draft[row.dateKey]}
+                  onChange={(e) => setDraft((d) => ({ ...d, [row.dateKey]: e.target.value }))}
+                  aria-invalid={Boolean(err(row.field)) || undefined}
+                  aria-describedby={err(row.field) ? `${row.field}-error` : "duration-note"}
+                  className={cn(inputBase, "text-foreground")}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                {t("time")}
+                <input
+                  type="time"
+                  required
+                  value={draft[row.timeKey]}
+                  onChange={(e) => setDraft((d) => ({ ...d, [row.timeKey]: e.target.value }))}
+                  aria-invalid={Boolean(err(row.field)) || undefined}
+                  aria-describedby={err(row.field) ? `${row.field}-error` : "duration-note"}
+                  className={cn(inputBase, "text-foreground")}
+                />
+              </label>
+            </div>
+            {err(row.field) && (
+              <p id={`${row.field}-error`} role="alert" className="mt-2 text-sm text-destructive">
+                {errorText(err(row.field))}
+              </p>
+            )}
+          </fieldset>
+        ))}
+        <p id="duration-note" aria-live="polite" className="text-xs text-muted-foreground">
+          {durationMinutes === null
+            ? t("durationUnknown")
+            : t("durationLive", { duration: durationText(durationMinutes, locale) })}
+        </p>
       </section>
 
       <div className="mt-3 flex flex-col gap-3">

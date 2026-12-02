@@ -29,7 +29,7 @@ export default async function DashboardPage() {
   if (!user.onboarded) redirect("/onboarding");
   const [supabase, locale, t] = await Promise.all([createClient(), getLocale(), getTranslations("dashboard")]);
   const now = new Date();
-  const data = await getDashboardData(supabase, user.id, now, locale, user.unit);
+  const data = await getDashboardData(supabase, user.id, now, locale, user.unit, user.experience);
   const todayFormat = dateFormat(locale, { weekday: "long", day: "numeric", month: "long" });
 
   const firstName =
@@ -38,8 +38,6 @@ export default async function DashboardPage() {
     t("athlete");
   const unit = user.unit;
   const volume = formatVolume(data.week.volumeKg, unit, locale);
-  const points =
-    data.progress?.points.map((p) => ({ t: new Date(p.date).getTime(), valueKg: p.oneRmKg })) ?? [];
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -103,11 +101,7 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <ProgressChart
-        exerciseName={data.progress?.exerciseName ?? null}
-        points={points}
-        now={now.getTime()}
-      />
+      <ProgressChart exercises={data.progressExercises} now={now.getTime()} goal={user.goal} />
     </div>
   );
 }

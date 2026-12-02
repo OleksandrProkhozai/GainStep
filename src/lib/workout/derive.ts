@@ -56,6 +56,9 @@ export function progressionInput(exercise: WorkoutExercise, unit: WeightUnit = "
     targetSets: exercise.targetSets,
     increment: progressionIncrementKg(exercise.increment, unit),
     equipment: exercise.equipment,
+    // Профіль досвіду — лише якщо заданий (інакше вхід як раніше).
+    ...(exercise.incrementMultiplier !== undefined && { incrementMultiplier: exercise.incrementMultiplier }),
+    ...(exercise.confirmSessions !== undefined && { confirmSessions: exercise.confirmSessions }),
   };
 }
 

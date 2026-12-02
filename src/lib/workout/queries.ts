@@ -15,6 +15,7 @@ import {
 } from "@/lib/gyms/rules";
 import { groupSessionRows, type SessionRow } from "./history";
 import { parsePlan } from "./plan";
+import { progressionTuning, type ExperienceLevel } from "@/lib/training/experience-profile";
 import type { ExerciseSession } from "./records";
 import {
   ADDED_EXERCISE_DEFAULTS,
@@ -199,6 +200,8 @@ export function toWorkoutExercise(
   history?: ExerciseHistory,
   /** Зал тренування: крок тренажерів і блоків — gyms.machine_increment. */
   gym?: Pick<Gym, "machineIncrement"> | null,
+  /** Досвід користувача — профіль прогресії (experience-profile.ts). */
+  experience?: ExperienceLevel | null,
 ): WorkoutExercise {
   return {
     exerciseId: exercise.id,
@@ -218,6 +221,11 @@ export function toWorkoutExercise(
     history: history?.history ?? [],
     best: history?.best ?? null,
     otherGym: history?.elsewhere ?? null,
+    ...progressionTuning(experience, {
+      isCompound: exercise.is_compound,
+      muscleGroup: exercise.muscle_group,
+      name: exercise.name,
+    }),
   };
 }
 
@@ -252,6 +260,8 @@ export async function loadOfflineKit(
   supabase: Client,
   userId: string,
   locale = "en",
+  /** Досвід користувача — профіль прогресії вправ. */
+  experience?: ExperienceLevel | null,
 ): Promise<OfflineKit | null> {
   const [profileRes, templateNames, gymCtx] = await Promise.all([
     supabase
@@ -305,6 +315,7 @@ export async function loadOfflineKit(
             },
             history.get(pe.exercise.id),
             gym,
+            experience,
           ),
         );
       }
@@ -330,12 +341,14 @@ export async function loadWorkout(
   userId: string,
   /** Мова стандартних назв шаблонів (назва тренування, програми). */
   locale = "en",
+  /** Досвід користувача — профіль прогресії вправ. */
+  experience?: ExperienceLevel | null,
 ): Promise<LoadWorkoutResult> {
   const [workoutRes, setsRes, templateNames, gymCtx] = await Promise.all([
     supabase
       .from("workouts")
       .select(
-        `id, name, status, started_at, notes, exercise_plan, gym_id,
+        `id, name, status, started_at, last_activity_at, notes, exercise_plan, gym_id,
          program_day:program_days (
            name,
            program:programs ( name ),
@@ -463,9 +476,10 @@ export async function loadWorkout(
       name: templateName(workout.name, templateNames, locale),
       programName: programName ? templateName(programName, templateNames, locale) : null,
       startedAt: workout.started_at,
+      lastActivityAt: workout.last_activity_at,
       notes: workout.notes ?? "",
       exercises: ordered.map((o) =>
-        toWorkoutExercise(o.exercise, o.params, history.get(o.exercise.id), gym),
+        toWorkoutExercise(o.exercise, o.params, history.get(o.exercise.id), gym, experience),
       ),
       savedSets,
       planStored: plan !== null,

@@ -48,9 +48,6 @@ export interface ProgramDraft {
   days: DraftDay[];
 }
 
-/** Значення для вправи, доданої через picker: 3 × 8–12, відпочинок 1:30. */
-export const NEW_EXERCISE_DEFAULTS = { targetSets: 3, repMin: 8, repMax: 12, restSeconds: 90 } as const;
-
 // ───────────── Перестановка ─────────────
 
 /** Новий масив, де елемент з `from` перенесено на `to`. Невалідні індекси — без змін. */

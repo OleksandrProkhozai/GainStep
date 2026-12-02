@@ -63,6 +63,7 @@ export function LocalSummary({
           programName,
           dayName: null,
           startedAt,
+          autoFinished: task.auto ?? false,
           notes: task.notes,
           unit,
           summary,

@@ -27,6 +27,8 @@ export interface ScreenApi {
   name: string;
   programName: string | null;
   startedAt: number;
+  /** Межа автозавершення, мс (годинник після неї не росте); null — вимкнено. */
+  clockStopAt: number | null;
   unit: WeightUnit;
   /** Позначити підхід виконаним + відпочинок + розгорнути наступний. */
   completeSet: (clientId: string) => void;

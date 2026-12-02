@@ -23,6 +23,14 @@ export interface ProgressSet {
   equipment?: string;
   /** Зал тренування (уже з урахуванням gym_id = null → перший зал). */
   gymId?: string | null;
+  /** Базова вправа (exercises.is_compound) — пріоритет у топі дашборду. */
+  isCompound?: boolean;
+  /** Фото вправи (exercises.image_path) — для мініатюри. */
+  imagePath?: string | null;
+  /** Власна вправа користувача (exercises.owner_id не null). */
+  custom?: boolean;
+  /** Крок ваги вправи, кг (exercises.weight_increment) — для рекомендації. */
+  weightIncrement?: number;
 }
 
 export type WeightChange = "increase" | "deload";
@@ -39,6 +47,8 @@ export interface ExerciseSession {
   e1rm: number;
   /** Зміна робочої ваги відносно попереднього тренування. */
   change: WeightChange | null;
+  /** Тоннаж вправи за тренування (Σ вага × повторення), кг; старі дані — без поля. */
+  volume?: number;
 }
 
 export interface ExerciseHistory {
@@ -46,6 +56,11 @@ export interface ExerciseHistory {
   name: string;
   /** Група м'язів — для мініатюри в селекторі вправи. */
   muscleGroup?: string;
+  /** Базова вправа (exercises.is_compound). */
+  isCompound?: boolean;
+  /** Фото вправи та ознака власної — для мініатюри. */
+  imagePath?: string | null;
+  custom?: boolean;
   /** Від найстарішого до найновішого (усі зали). */
   sessions: ExerciseSession[];
   /**
@@ -85,6 +100,7 @@ export function buildExerciseHistories(sets: readonly ProgressSet[]): ExerciseHi
       name: string;
       muscleGroup?: string;
       equipment?: string;
+      meta: Pick<ExerciseHistory, "isCompound" | "imagePath" | "custom">;
       workouts: Map<string, { t: number; gymId: string | null; sets: ProgressSet[] }>;
     }
   >();
@@ -93,7 +109,18 @@ export function buildExerciseHistories(sets: readonly ProgressSet[]): ExerciseHi
     if (!(s.weight > 0) || !(s.reps > 0)) continue;
     let exercise = byExercise.get(s.exerciseId);
     if (!exercise) {
-      exercise = { name: s.exerciseName, muscleGroup: s.muscleGroup, equipment: s.equipment, workouts: new Map() };
+      exercise = {
+        name: s.exerciseName,
+        muscleGroup: s.muscleGroup,
+        equipment: s.equipment,
+        // Лише передані поля: без них історія лишається як була (сторінка Progress).
+        meta: {
+          ...(s.isCompound !== undefined && { isCompound: s.isCompound }),
+          ...(s.imagePath !== undefined && { imagePath: s.imagePath }),
+          ...(s.custom !== undefined && { custom: s.custom }),
+        },
+        workouts: new Map(),
+      };
       byExercise.set(s.exerciseId, exercise);
     }
     let workout = exercise.workouts.get(s.workoutId);
@@ -121,7 +148,14 @@ export function buildExerciseHistories(sets: readonly ProgressSet[]): ExerciseHi
         gyms = [...byGym.entries()].map(([gymId, list]) => ({ gymId, sessions: toSessions(list) }));
       }
     }
-    histories.push({ id, name: exercise.name, muscleGroup: exercise.muscleGroup, sessions, ...(gyms ? { gyms } : {}) });
+    histories.push({
+      id,
+      name: exercise.name,
+      muscleGroup: exercise.muscleGroup,
+      ...exercise.meta,
+      sessions,
+      ...(gyms ? { gyms } : {}),
+    });
   }
 
   return histories.sort(
@@ -139,8 +173,10 @@ function toSessions(workouts: readonly { t: number; sets: readonly ProgressSet[]
     let best = w.sets[0];
     let bestE1rm = epley1RM(best.weight, best.reps);
     let workingWeight = 0;
+    let volume = 0;
     for (const s of w.sets) {
       workingWeight = Math.max(workingWeight, s.weight);
+      volume += setVolume(s.weight, s.reps);
       const e1rm = epley1RM(s.weight, s.reps);
       if (e1rm > bestE1rm || (e1rm === bestE1rm && s.weight > best.weight)) {
         best = s;
@@ -155,6 +191,7 @@ function toSessions(workouts: readonly { t: number; sets: readonly ProgressSet[]
       bestSet: { weight: best.weight, reps: best.reps },
       e1rm: bestE1rm,
       change: diff > 0 ? "increase" : diff < 0 ? "deload" : null,
+      volume: cleanFloat(volume),
     });
   }
   return sessions;

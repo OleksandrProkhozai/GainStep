@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { editWorkoutSchema, firstIssueCode, type EditWorkoutInput } from "./edit-schema";
+import { checkWorkoutTimes, editWorkoutSchema, firstIssueCode, type EditWorkoutInput } from "./edit-schema";
 
 export type HistoryActionResult = { ok: true } | { ok: false; error: string };
 
@@ -31,13 +31,15 @@ function revalidateHistory(workoutId: string) {
 /**
  * Збереження відредагованого тренування — атомарно через RPC
  * save_workout_sets (видалення й вставка підходів, нотатка, час — в одній
- * транзакції). Вага приходить уже в кг.
+ * транзакції). Вага приходить уже в кг. Час завершення задається явно
+ * (виправлення забутого тренування) — тривалість рахується з нього.
  */
 export async function saveWorkoutEdits(input: EditWorkoutInput): Promise<HistoryActionResult> {
   const parsed = editWorkoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueCode(parsed.error) };
-  const { workoutId, exercises, notes, startedAt } = parsed.data;
-  if (Date.parse(startedAt) > Date.now()) return { ok: false, error: "workoutStartFuture" };
+  const { workoutId, exercises, notes, startedAt, finishedAt } = parsed.data;
+  const timeError = checkWorkoutTimes(startedAt, finishedAt, Date.now());
+  if (timeError) return { ok: false, error: timeError.code };
 
   const { supabase } = await requireUser();
   const sets = exercises.flatMap((ex) =>
@@ -55,6 +57,7 @@ export async function saveWorkoutEdits(input: EditWorkoutInput): Promise<History
     p_sets: sets,
     p_notes: notes,
     p_started_at: new Date(startedAt).toISOString(),
+    p_finished_at: new Date(finishedAt).toISOString(),
   });
   if (error) {
     console.error("saveWorkoutEdits", error);

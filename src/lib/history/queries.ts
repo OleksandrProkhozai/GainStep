@@ -27,7 +27,7 @@ import { historyRange, inRange, monthBounds, queryBounds } from "./month";
 type Client = SupabaseClient<Database>;
 
 /** Тренування з днем програми та підходами з вправами — один запит (без N+1). */
-const WORKOUT_SELECT = `id, name, status, started_at, finished_at, notes, program_day_id, exercise_plan, gym_id,
+const WORKOUT_SELECT = `id, name, status, started_at, finished_at, auto_finished, notes, program_day_id, exercise_plan, gym_id,
   program_day:program_days ( program_id, program_exercises ( exercise_id, target_sets, rep_min, rep_max ) ),
   workout_sets ( exercise_id, exercise_position, set_number, weight, reps, is_completed, completed_at,
     exercise:exercises ( id, name, name_uk, muscle_group, image_path, owner_id, weight_increment, equipment ) )`;
@@ -38,6 +38,7 @@ type WorkoutRow = {
   status: Database["public"]["Enums"]["workout_status"];
   started_at: string;
   finished_at: string | null;
+  auto_finished: boolean;
   notes: string | null;
   program_day_id: string | null;
   exercise_plan: unknown;
@@ -133,6 +134,7 @@ function toRaw(row: WorkoutRow, names: TemplateNames, locale: string, gyms: GymC
     programDayId: row.program_day_id,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    autoFinished: row.auto_finished,
     notes: row.notes,
     dayKey: toDayKey(row.started_at),
     gymId: row.gym_id,

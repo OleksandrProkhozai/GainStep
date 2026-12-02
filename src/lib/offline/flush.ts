@@ -16,7 +16,7 @@ const inFlight = new Set<string>();
 
 /** Відправка завершення: finishWorkout з часом і нотаткою з пристрою. */
 export const completeFinish: FinishDeps["complete"] = (task) =>
-  finishWorkout(task.workoutId, task.notes, task.finishedAt);
+  finishWorkout(task.workoutId, task.notes, task.finishedAt, task.auto ? { auto: true } : undefined);
 
 /**
  * Підходи тренування з localStorage → сервер (окремий стор, бо екран

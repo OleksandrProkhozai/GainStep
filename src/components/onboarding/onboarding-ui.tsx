@@ -311,13 +311,16 @@ export function LevelCard({
       className={cn(
         choiceBase,
         choiceState(selected),
-        "flex min-h-44 min-w-0 flex-col items-center justify-center px-3 py-6 text-center md:min-h-52",
+        "flex min-h-44 min-w-0 flex-col items-center justify-center px-2 py-6 text-center sm:px-3 md:min-h-52",
         className,
       )}
     >
       {selected && <CornerCheck />}
-      <Icon className="size-11 text-foreground md:size-12" strokeWidth={1.75} aria-hidden />
-      <span className="mt-4 text-lg font-bold text-foreground md:text-xl">{title}</span>
+      <Icon className="size-9 text-foreground sm:size-11 md:size-12" strokeWidth={1.75} aria-hidden />
+      {/* Три картки в ряд на 375px: "Початківець" — менший шрифт і перенос слова. */}
+      <span className="mt-4 max-w-full text-[15px] leading-tight font-bold [overflow-wrap:anywhere] hyphens-auto text-foreground sm:text-lg md:text-xl">
+        {title}
+      </span>
       <span className="mt-1 text-[13px] leading-snug text-muted-foreground md:text-sm">
         {description}
       </span>

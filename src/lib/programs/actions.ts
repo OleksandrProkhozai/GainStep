@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { z } from "@/lib/validations/zod-codes";
 import { isOwnImagePath, newImagePath } from "@/lib/images/storage";
 import { activateIfNone, newProgramPath } from "./active";
+import { adaptProgramToGoal } from "@/lib/training/adapt-program";
 import { PROGRAM_IMAGES_BUCKET } from "./images";
 import { firstIssue, programNameSchema, saveProgramSchema } from "./schema";
 
@@ -105,6 +106,11 @@ export async function cloneTemplate(templateId: string, _formData?: FormData) {
     console.error("cloneTemplate", error);
     throw new Error("cloneTemplate failed");
   }
+  // Діапазони й відпочинок шаблону → під ціль користувача (один save_program).
+  // Не вдалося — копія лишається зі значеннями шаблону.
+  const { data: profile } = await supabase.from("profiles").select("goal").eq("id", userId).maybeSingle();
+  const adapted = await adaptProgramToGoal(supabase, userId, newId, profile?.goal ?? null);
+  if (!adapted.ok) console.error("cloneTemplate: adapt", adapted.error);
   const activated = await activateIfNone(supabase, userId, newId);
 
   revalidatePrograms();
@@ -174,6 +180,29 @@ export async function saveProgram(programId: string, payload: unknown): Promise<
     return { ok: false, error: "programSaveFailed" };
   }
 
+  revalidatePrograms();
+  return { ok: true };
+}
+
+/**
+ * «Адаптувати активну програму під ціль» (Налаштування → Мета): ціль уже
+ * збережена в профілі — читаємо її звідти й зберігаємо активну програму
+ * одним save_program. Шаблони й неактивні програми не змінюються.
+ */
+export async function adaptActiveProgramToGoal(): Promise<ProgramActionResult> {
+  const { supabase, userId } = await requireUser();
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("goal, active_program_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) {
+    console.error("adaptActiveProgramToGoal", error);
+    return { ok: false, error: "programSaveFailed" };
+  }
+  if (!profile?.active_program_id) return { ok: false, error: "programNotFound" };
+  const result = await adaptProgramToGoal(supabase, userId, profile.active_program_id, profile.goal);
+  if (!result.ok) return result;
   revalidatePrograms();
   return { ok: true };
 }

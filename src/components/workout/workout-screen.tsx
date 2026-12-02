@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -8,7 +8,20 @@ import { useErrorText } from "@/components/i18n/use-error-text";
 import { ConnectionPill } from "@/components/pwa/connection-pill";
 import { exerciseName } from "@/lib/i18n/names";
 import { useStore } from "zustand";
-import { useMinRest, useTransitionRestEnabled, useUnit } from "@/components/preferences/preferences-provider";
+import {
+  useAutoFinishMinutes,
+  useMinRest,
+  useTransitionRestEnabled,
+  useUnit,
+} from "@/components/preferences/preferences-provider";
+import { dateFormat } from "@/lib/dates";
+import {
+  AUTO_FINISH_WARNING_MS,
+  autoFinishOutcome,
+  finishTimeFor,
+  staleAt,
+  type ActivityWorkout,
+} from "@/lib/workout/auto-finish";
 import { completeFinish, sendFinishOnce } from "@/lib/offline/flush";
 import { offlineStore, useOffline } from "@/lib/offline/offline-store";
 import type { FinishTask } from "@/lib/offline/outbox";
@@ -32,6 +45,15 @@ import { WorkoutSkeleton } from "./workout-skeleton";
 const REST_ALERT_WINDOW_MS = 60_000;
 /** Скільки висить toast "Вправу прибрано" з кнопкою "Повернути". */
 const UNDO_MS = 5_000;
+/** Як часто перевіряємо межу автозавершення (таймери у фоні пригальмовують — ще й visibilitychange). */
+const AUTO_FINISH_CHECK_MS = 5_000;
+
+/** Пізніший з двох ISO-часів (активність із сервера й з пристрою). */
+function laterIso(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
+}
 
 /**
  * Екран активного тренування (клієнтська частина).
@@ -94,7 +116,9 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
   const [syncer] = useState(() => createSyncer(store, createClient(), savePlan, createWorkoutRow));
   // Вільне тренування без вправ — одразу picker вправ (і після перезавантаження:
   // Screen рендериться вже після гідратації стору).
-  const [dialog, setDialog] = useState<null | "finish" | "discard" | "add" | "note" | "empty" | "gym">(() =>
+  const [dialog, setDialog] = useState<
+    null | "finish" | "discard" | "add" | "note" | "empty" | "gym" | "stillThere"
+  >(() =>
     store.getState().exercises.length === 0 ? "add" : null,
   );
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -198,14 +222,15 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
    * відправить усе, щойно з'явиться мережа. Помилка, яку повернув сервер, —
    * тост, тренування триває (як і раніше).
    */
-  const finish = useCallback(() => {
+  const finish = useCallback((options?: { finishedAt?: string; auto?: boolean }) => {
     startFinishing(async () => {
       const state = store.getState();
       const task: FinishTask = {
         workoutId: init.workoutId,
         name: init.name,
         notes: state.notes,
-        finishedAt: new Date().toISOString(),
+        finishedAt: options?.finishedAt ?? new Date().toISOString(),
+        ...(options?.auto && { auto: true }),
       };
       const queueLocally = () => {
         state.stopRest();
@@ -299,6 +324,82 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
     [store, t, removeExercise],
   );
 
+  // ── Автозавершення забутого тренування (Settings → "Автозавершення").
+  //    Активність — лише підходи й "Продовжити"; перегляд екрана нею не є.
+  const autoFinishMinutes = useAutoFinishMinutes();
+  const deviceActivity = useStore(store, (s) => s.lastActivityAt);
+  const sets = useStore(store, (s) => s.sets);
+  const activity = useMemo<ActivityWorkout>(
+    () => ({ startedAt: init.startedAt, lastActivityAt: laterIso(init.lastActivityAt, deviceActivity) }),
+    [init.startedAt, init.lastActivityAt, deviceActivity],
+  );
+  const deadline = useMemo(() => staleAt(activity, sets, autoFinishMinutes), [activity, sets, autoFinishMinutes]);
+
+  /** Межу пропущено: є виконані підходи — завершити часом останньої активності, інакше скасувати. */
+  const autoFinish = useCallback(() => {
+    const state = store.getState();
+    setDialog(null);
+    if (autoFinishOutcome(state.sets) === "finish") {
+      finish({ finishedAt: finishTimeFor(activity, state.sets), auto: true });
+      return;
+    }
+    toast(t("autoFinish.discarded"));
+    // Без мережі, а рядок уже на сервері — скасування піде через чергу
+    // (finishWorkout з auto видаляє тренування без виконаних підходів).
+    if (!navigator.onLine && state.created) {
+      finish({ finishedAt: finishTimeFor(activity, state.sets), auto: true });
+      return;
+    }
+    discard();
+  }, [store, finish, discard, activity, t]);
+
+  const autoFinishRef = useRef(autoFinish);
+  useEffect(() => {
+    autoFinishRef.current = autoFinish;
+  }, [autoFinish]);
+
+  useEffect(() => {
+    if (deadline === null) return;
+    let warned = false;
+    let fired = false;
+    const check = () => {
+      if (fired) return;
+      const now = Date.now();
+      if (now > deadline) {
+        fired = true;
+        autoFinishRef.current();
+      } else if (!warned && now >= deadline - AUTO_FINISH_WARNING_MS) {
+        warned = true;
+        setDialog("stillThere");
+      }
+    };
+    const first = setTimeout(check, 0);
+    const id = setInterval(check, AUTO_FINISH_CHECK_MS);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [deadline]);
+
+  /** "Продовжити" — нова позначка активності (піде в workouts.last_activity_at). */
+  const keepGoing = useCallback(() => {
+    store.getState().touchActivity(Date.now());
+    setDialog(null);
+  }, [store]);
+
+  /** "Завершити зараз" з попередження — часом останньої активності (як і автоматично). */
+  const finishFromWarning = useCallback(() => {
+    const state = store.getState();
+    if (!state.sets.some((s) => s.isCompleted)) {
+      setDialog("empty");
+      return;
+    }
+    setDialog(null);
+    finish({ finishedAt: finishTimeFor(activity, state.sets) });
+  }, [store, finish, activity]);
+
   const requestFinish = useCallback(() => {
     const { sets } = store.getState();
     // Жодного виконаного підходу — зберігати нічого: пропонуємо скасувати,
@@ -318,6 +419,7 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
       name: init.name,
       programName: init.programName,
       startedAt: new Date(init.startedAt).getTime(),
+      clockStopAt: deadline,
       unit,
       completeSet,
       requestFinish,
@@ -332,7 +434,7 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
       openExercises: () => setSheetOpen(true),
       finishing,
     }),
-    [init, unit, completeSet, requestFinish, requestRemoveExercise, finishing],
+    [init, deadline, unit, completeSet, requestFinish, requestRemoveExercise, finishing],
   );
 
   // ── Гарячі клавіші (не в полях вводу й не у відкритих діалогах)
@@ -398,7 +500,21 @@ function Screen({ store, init }: { store: WorkoutStore; init: WorkoutInit }) {
         description={t("finishDialog.text", { count: openSets })}
         confirmLabel={t("finish")}
         pending={finishing}
-        onConfirm={finish}
+        onConfirm={() => finish()}
+      />
+      <ConfirmDialog
+        open={dialog === "stillThere"}
+        // Закрили діалог (Esc, тап поза ним) — користувач тут: продовжуємо.
+        onOpenChange={(o) => (o ? setDialog("stillThere") : keepGoing())}
+        title={t("autoFinish.title")}
+        description={t("autoFinish.text", {
+          time: deadline === null ? "" : dateFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(deadline),
+        })}
+        confirmLabel={t("autoFinish.continue")}
+        cancelLabel={t("autoFinish.finishNow")}
+        onCancel={finishFromWarning}
+        pending={finishing}
+        onConfirm={keepGoing}
       />
       <ConfirmDialog
         open={dialog === "discard"}

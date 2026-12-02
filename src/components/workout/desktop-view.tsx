@@ -60,7 +60,7 @@ function Kbd({ children }: { children: React.ReactNode }) {
 
 function DesktopHeader() {
   const t = useTranslations("workout");
-  const { name, programName, startedAt, requestFinish, finishing } = useScreen();
+  const { name, programName, startedAt, clockStopAt, requestFinish, finishing } = useScreen();
   return (
     <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-foreground/5 px-5 py-4 xl:px-6">
       <div className="flex min-w-0 items-center gap-4">
@@ -77,7 +77,7 @@ function DesktopHeader() {
           <WorkoutGymLabel className="max-w-full" />
         </div>
       </div>
-      <WorkoutClock startedAt={startedAt} className="text-[44px] leading-none" />
+      <WorkoutClock startedAt={startedAt} stopAt={clockStopAt} className="text-[44px] leading-none" />
       <div className="flex items-center justify-end gap-3">
         <SaveStatus />
         <WorkoutMenu />

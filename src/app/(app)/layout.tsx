@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { BottomNav, BottomNavView } from "@/components/app-shell/bottom-nav";
 import { Logo } from "@/components/app-shell/logo";
 import { NoInternetBanner } from "@/components/pwa/no-internet-banner";
+import { AutoFinishNotice } from "@/components/workout/auto-finish-notice";
 import { Sidebar, SidebarView } from "@/components/app-shell/sidebar";
 import { UserPreferences } from "@/components/preferences/user-preferences";
 import {
@@ -60,6 +61,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           {/* Налаштування (unit, таймер) для клієнтських компонентів; promise
               створюється всередині Suspense, сторінка не чекає на нього. */}
           <NoInternetBanner />
+          {/* Забуте тренування → автозавершення + одноразовий toast. */}
+          <AutoFinishNotice />
           <Suspense>
             <UserPreferences>{children}</UserPreferences>
           </Suspense>

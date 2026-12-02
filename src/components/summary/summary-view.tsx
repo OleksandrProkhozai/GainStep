@@ -17,6 +17,7 @@ import { NotesCard } from "./notes-card";
 import { PlanChangesCard } from "./plan-changes-card";
 import { Card, CardTitle, Confetti, DoneBadge, pill, TrophyBurst } from "./parts";
 import { ExerciseThumb } from "@/components/exercises/exercise-thumb";
+import { AutoFinishedNote } from "@/components/workout/auto-finished-note";
 
 // ───────────── Форматування ─────────────
 
@@ -91,7 +92,7 @@ export function SummaryView({
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3 px-[max(1rem,env(safe-area-inset-left))] pt-1 pb-4 lg:grid lg:max-w-[1240px] lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] lg:items-start lg:gap-4 lg:px-6 lg:pt-3 lg:pb-8 xl:gap-5">
         <div className="contents lg:flex lg:flex-col lg:gap-4 xl:gap-5">
           {local && <div className="max-lg:order-first">{local}</div>}
-          <Hero data={data} className="max-lg:order-1" />
+          <Hero data={data} editable={!local} className="max-lg:order-1" />
           <Stats data={data} className="max-lg:order-2" />
           <ExercisesCard exercises={summary.exercises} unit={unit} className="max-lg:order-4" />
           {!local && <NotesCard workoutId={data.workoutId} initialNotes={data.notes} className="max-lg:order-6" />}
@@ -161,7 +162,7 @@ function FixSetsLink({ workoutId, className }: { workoutId: string; className?: 
 
 // ───────────── Герой ─────────────
 
-function Hero({ data, className }: { data: SummaryPageData; className?: string }) {
+function Hero({ data, editable, className }: { data: SummaryPageData; editable: boolean; className?: string }) {
   const { summary, unit } = data;
   const t = useTranslations("summary.hero");
   const locale = useLocale();
@@ -206,6 +207,7 @@ function Hero({ data, className }: { data: SummaryPageData; className?: string }
             <span className="font-semibold text-amber-300"> {t("more", { count: summary.records.length - 1 })}</span>
           )}
         </p>
+        {data.autoFinished && <AutoFinishedNote workoutId={data.workoutId} editable={editable} className="mt-3" />}
       </div>
     </Card>
   );

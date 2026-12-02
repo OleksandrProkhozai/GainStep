@@ -14,6 +14,7 @@ import {
 } from "@/lib/progression";
 import { progressionIncrementKg, type WeightUnit } from "@/lib/units";
 import type { DraftExercise } from "./draft";
+import { progressionTuning, type ExperienceLevel } from "@/lib/training/experience-profile";
 
 export { isPureBodyweight };
 
@@ -50,14 +51,21 @@ export interface NextChip {
   repMax: number;
 }
 
-type ChipRow = Pick<DraftExercise, "exerciseId" | "equipment" | "targetSets" | "repMin" | "repMax" | "incrementKg">;
+type ChipRow = Pick<DraftExercise, "exerciseId" | "equipment" | "targetSets" | "repMin" | "repMax" | "incrementKg"> &
+  Partial<Pick<DraftExercise, "isCompound" | "muscleGroup" | "name">>;
 
 /**
  * Вхід алгоритму для рядка програми: діапазон і підходи — з цього рядка
  * (поточна програма), крок — exercises.weight_increment (lb → 5 / 2.5 lb),
  * історія — по вправі з усіх тренувань. Той самий вхід — для пояснення.
  */
-export function nextInput(row: ChipRow, history: RecentHistory, unit: WeightUnit = "kg"): ProgressionInput {
+export function nextInput(
+  row: ChipRow,
+  history: RecentHistory,
+  unit: WeightUnit = "kg",
+  /** Досвід користувача — профіль прогресії (без нього — як раніше). */
+  experience?: ExperienceLevel | null,
+): ProgressionInput {
   return {
     history: history[row.exerciseId] ?? [],
     repMin: row.repMin,
@@ -65,6 +73,7 @@ export function nextInput(row: ChipRow, history: RecentHistory, unit: WeightUnit
     targetSets: row.targetSets,
     increment: progressionIncrementKg(row.incrementKg, unit),
     equipment: row.equipment,
+    ...progressionTuning(experience, row),
   };
 }
 
@@ -73,8 +82,9 @@ export function nextChip(
   history: RecentHistory,
   /** Одиниці користувача: для lb крок прогресії — 5 / 2.5 lb. */
   unit: WeightUnit = "kg",
+  experience?: ExperienceLevel | null,
 ): NextChip {
-  const input = nextInput(row, history, unit);
+  const input = nextInput(row, history, unit, experience);
   if (isPureBodyweight(row.equipment, input.history)) {
     return { action: "bodyweight", weightKg: null, repMax: row.repMax };
   }

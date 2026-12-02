@@ -47,6 +47,9 @@ export interface SummaryExerciseInput {
    * рахуються з `history` (зручно в тестах).
    */
   best?: PersonalBest | null;
+  /** Профіль досвіду для алгоритму (experience-profile.ts); немає — за замовчуванням. */
+  incrementMultiplier?: number;
+  confirmSessions?: number;
 }
 
 /** Підхід поточного тренування. */
@@ -177,6 +180,8 @@ export function buildWorkoutSummary(input: SummaryInput): WorkoutSummary {
       targetSets: ex.targetSets,
       increment: progressionIncrementKg(ex.increment, input.unit ?? "kg"),
       equipment: ex.equipment,
+      ...(ex.incrementMultiplier !== undefined && { incrementMultiplier: ex.incrementMultiplier }),
+      ...(ex.confirmSessions !== undefined && { confirmSessions: ex.confirmSessions }),
     };
     const suggestion = suggestNextWeight(progression);
 

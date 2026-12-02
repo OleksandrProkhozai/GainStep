@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
 import { planFromExercises, type PlanItem } from "./plan";
-import { PLAN_KEY, type WorkoutStore } from "./store";
+import { ACTIVITY_KEY, PLAN_KEY, type WorkoutStore } from "./store";
 
 type Client = SupabaseClient<Database>;
 
@@ -31,6 +31,9 @@ export type CreateWorkoutRow = (input: CreateWorkoutInput) => Promise<void>;
  *
  * Склад тренування (PLAN_KEY у черзі) — так само: повторна відправка
  * безпечна, бо зберігається весь масив workouts.exercise_plan.
+ *
+ * Остання активність (ACTIVITY_KEY) — workouts.last_activity_at, лише
+ * вперед у часі: старіше значення з іншого пристрою не перезапише новіше.
  *
  * Тренування, почате без мережі (store.created = false), спершу створюється
  * в workouts (той самий id — повтор безпечний), і лише потім ідуть підходи.
@@ -82,6 +85,18 @@ export function createSyncer(
     if (error) throw error;
   }
 
+  async function syncActivity() {
+    const { workoutId, lastActivityAt } = store.getState();
+    if (!lastActivityAt) return;
+    const { error } = await supabase
+      .from("workouts")
+      .update({ last_activity_at: lastActivityAt })
+      .eq("id", workoutId)
+      .eq("status", "in_progress")
+      .or(`last_activity_at.is.null,last_activity_at.lt."${lastActivityAt}"`);
+    if (error) throw error;
+  }
+
   async function run(): Promise<boolean> {
     do {
       again = false;
@@ -105,6 +120,8 @@ export function createSyncer(
           if (id === PLAN_KEY) {
             const { workoutId, exercises } = store.getState();
             await savePlan(workoutId, planFromExercises(exercises));
+          } else if (id === ACTIVITY_KEY) {
+            await syncActivity();
           } else {
             await syncExercise(id);
           }

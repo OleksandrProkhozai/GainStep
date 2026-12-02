@@ -23,13 +23,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useLocale, useTranslations } from "next-intl";
-import { useMinRest } from "@/components/preferences/preferences-provider";
+import { useExperience, useGoal, useMinRest } from "@/components/preferences/preferences-provider";
 import { exerciseName } from "@/lib/i18n/names";
 import { formatRest } from "@/lib/programs/draft";
 import { effectiveRest } from "@/lib/workout/rest";
 import { createClient } from "@/lib/supabase/client";
 import { loadExerciseHistory, type ExerciseHistory } from "@/lib/workout/queries";
-import { ADDED_EXERCISE_DEFAULTS, type WorkoutExercise } from "@/lib/workout/types";
+import type { WorkoutExercise } from "@/lib/workout/types";
+import { draftTargetsFor, type TrainingGoal } from "@/lib/training/goal-profile";
+import { progressionTuning, type ExperienceLevel } from "@/lib/training/experience-profile";
 import type { LibraryExercise } from "@/lib/exercises/catalog";
 import { toLibraryExercise } from "@/lib/programs/queries";
 import { ExercisePicker } from "@/components/exercises/exercise-picker";
@@ -49,6 +51,8 @@ export function ConfirmDialog({
   destructive,
   pending,
   onConfirm,
+  cancelLabel,
+  onCancel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,6 +62,9 @@ export function ConfirmDialog({
   destructive?: boolean;
   pending?: boolean;
   onConfirm: () => void;
+  /** Друга кнопка з власною дією (за замовчуванням — "Скасувати", що закриває діалог). */
+  cancelLabel?: string;
+  onCancel?: () => void;
 }) {
   const tc = useTranslations("common");
   return (
@@ -71,10 +78,10 @@ export function ConfirmDialog({
           <Button
             variant="outline"
             className="h-10 rounded-full px-5"
-            onClick={() => onOpenChange(false)}
+            onClick={() => (onCancel ? onCancel() : onOpenChange(false))}
             disabled={pending}
           >
-            {tc("cancel")}
+            {cancelLabel ?? tc("cancel")}
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
@@ -123,10 +130,17 @@ export function NoteDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 }
 
 /**
- * LibraryExercise + історія → вправа тренування (додана, 3 × 8–12, відпочинок 1:30).
+ * LibraryExercise + історія → вправа тренування (додана). Підходи, повторення
+ * й відпочинок — за ціллю (goal-profile.ts), профіль прогресії — за досвідом.
  * gym — зал тренування: крок тренажерів і блоків.
  */
-function toAddedExercise(e: LibraryExercise, history?: ExerciseHistory, gym?: Gym | null): WorkoutExercise {
+function toAddedExercise(
+  e: LibraryExercise,
+  profile: { goal: TrainingGoal | null; experience: ExperienceLevel | null },
+  history?: ExerciseHistory,
+  gym?: Gym | null,
+): WorkoutExercise {
+  const kind = { isCompound: e.isCompound, muscleGroup: e.muscleGroup, name: e.name };
   return {
     exerciseId: e.id,
     name: e.name,
@@ -140,12 +154,18 @@ function toAddedExercise(e: LibraryExercise, history?: ExerciseHistory, gym?: Gy
     transitionRestSeconds: null,
     // Відпочинок зберігаємо "сирим": мінімум з налаштувань і перехід між
     // вправами застосовує planRest у момент старту таймера.
-    ...ADDED_EXERCISE_DEFAULTS,
+    ...draftTargetsFor(profile.goal, kind),
     source: "added",
     history: history?.history ?? [],
     best: history?.best ?? null,
     otherGym: history?.elsewhere ?? null,
+    ...progressionTuning(profile.experience, kind),
   };
+}
+
+/** "4 × 3–6, 3:00" — підказка параметрів нових вправ (відпочинок з мінімумом з налаштувань). */
+function targetsText(t: ReturnType<typeof draftTargetsFor>, minRest: number) {
+  return `${t.targetSets} × ${t.repMin}–${t.repMax}, ${formatRest(effectiveRest(t.restSeconds, minRest))}`;
 }
 
 const LIBRARY_COLUMNS = "id, name, name_uk, muscle_group, equipment, weight_increment, owner_id, image_path, is_compound";
@@ -166,6 +186,9 @@ export function AddExerciseDialog({ open, onOpenChange }: { open: boolean; onOpe
   const gyms = useWorkout((s) => s.gyms);
   const gymId = useWorkout((s) => s.gymId);
   const minRest = useMinRest();
+  const goal = useGoal();
+  const experience = useExperience();
+  const te = useTranslations("common.enums.goal");
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
   const [afterCurrent, setAfterCurrent] = useState(true);
 
@@ -206,7 +229,7 @@ export function AddExerciseDialog({ open, onOpenChange }: { open: boolean; onOpe
         scope,
       );
       const added = addExercises(
-        list.map((e) => toAddedExercise(e, history.get(e.id), gym)),
+        list.map((e) => toAddedExercise(e, { goal, experience }, history.get(e.id), gym)),
         afterCurrent ? "afterCurrent" : "end",
       );
       if (added.length > 0) {
@@ -232,10 +255,9 @@ export function AddExerciseDialog({ open, onOpenChange }: { open: boolean; onOpe
       addedLabel={t("alreadyIn")}
       title={t("title")}
       description={t("defaults", {
-        sets: ADDED_EXERCISE_DEFAULTS.targetSets,
-        repMin: ADDED_EXERCISE_DEFAULTS.repMin,
-        repMax: ADDED_EXERCISE_DEFAULTS.repMax,
-        rest: formatRest(effectiveRest(ADDED_EXERCISE_DEFAULTS.restSeconds, minRest)),
+        compound: targetsText(draftTargetsFor(goal, { isCompound: true, muscleGroup: "chest" }), minRest),
+        isolation: targetsText(draftTargetsFor(goal, { isCompound: false, muscleGroup: "biceps" }), minRest),
+        goal: te(goal ?? "hypertrophy"),
       })}
       footer={
         <label className="mb-3 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-2xl bg-foreground/4 px-4 py-2">

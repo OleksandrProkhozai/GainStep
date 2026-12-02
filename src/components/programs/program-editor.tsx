@@ -20,7 +20,14 @@ import { toast } from "sonner";
 import { useErrorText } from "@/components/i18n/use-error-text";
 import { useOnline } from "@/components/pwa/use-online";
 import { ExercisePicker } from "@/components/exercises/exercise-picker";
-import { useMinRest, useTransitionRestEnabled, useUnit } from "@/components/preferences/preferences-provider";
+import {
+  useExperience,
+  useGoal,
+  useMinRest,
+  useTransitionRestEnabled,
+  useUnit,
+} from "@/components/preferences/preferences-provider";
+import { draftTargetsFor } from "@/lib/training/goal-profile";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,7 +53,6 @@ import {
   dayStats,
   draftReducer,
   isDraftDirty,
-  NEW_EXERCISE_DEFAULTS,
   nextDayName,
   type DraftExercise,
 } from "@/lib/programs/draft";
@@ -97,6 +103,9 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
   // Мінімальний відпочинок з Settings: лише при показі (чипи, ~хв) і для нових вправ.
   const minRest = useMinRest();
   const transitionRest = useTransitionRestEnabled();
+  // Ціль — параметри нових вправ; досвід — профіль прогресії чипа Next.
+  const goal = useGoal();
+  const experience = useExperience();
   const readOnly = program.isTemplate;
   const schedule = useScheduleText();
 
@@ -156,22 +165,26 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
   };
 
   const addExercises = (list: LibraryExercise[]) => {
-    const rows: DraftExercise[] = list.map((ex) => ({
-      key: newKey("ex"),
-      id: null,
-      exerciseId: ex.id,
-      name: ex.name,
-      nameUk: ex.nameUk,
-      muscleGroup: ex.muscleGroup,
-      equipment: ex.equipment,
-      incrementKg: ex.incrementKg,
-      imagePath: ex.imagePath ?? null,
-      custom: ex.custom,
-      isCompound: ex.isCompound,
-      transitionRestSeconds: null,
-      ...NEW_EXERCISE_DEFAULTS,
-      restSeconds: effectiveRest(NEW_EXERCISE_DEFAULTS.restSeconds, minRest),
-    }));
+    const rows: DraftExercise[] = list.map((ex) => {
+      // Підходи, повторення й відпочинок — за ціллю; мінімум з налаштувань — поверх.
+      const targets = draftTargetsFor(goal, { isCompound: ex.isCompound, muscleGroup: ex.muscleGroup, name: ex.name });
+      return {
+        key: newKey("ex"),
+        id: null,
+        exerciseId: ex.id,
+        name: ex.name,
+        nameUk: ex.nameUk,
+        muscleGroup: ex.muscleGroup,
+        equipment: ex.equipment,
+        incrementKg: ex.incrementKg,
+        imagePath: ex.imagePath ?? null,
+        custom: ex.custom,
+        isCompound: ex.isCompound,
+        transitionRestSeconds: null,
+        ...targets,
+        restSeconds: effectiveRest(targets.restSeconds, minRest),
+      };
+    });
     dispatch({ type: "addExercises", dayKey: day.key, exercises: rows });
     setExpandedKey(null);
   };
@@ -421,9 +434,9 @@ export function ProgramEditor({ data, offerActivate = false }: { data: ProgramEd
                   <ExerciseRow
                     key={e.key}
                     exercise={e}
-                    chip={nextChip(e, history, unit)}
+                    chip={nextChip(e, history, unit, experience)}
                     why={(() => {
-                      const input = nextInput(e, history, unit);
+                      const input = nextInput(e, history, unit, experience);
                       return explainSuggestion({ ...input, unit }, suggestNextWeight(input), locale);
                     })()}
                     readOnly={readOnly}

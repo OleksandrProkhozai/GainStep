@@ -3,7 +3,14 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { REST_LIMITS } from "@/lib/profile/schema";
 import { PreferencesProvider, type ClientPreferences } from "./preferences-provider";
 
-const FALLBACK: ClientPreferences = { unit: "kg", minRestSeconds: REST_LIMITS.fallback, transitionRestEnabled: true };
+const FALLBACK: ClientPreferences = {
+  unit: "kg",
+  minRestSeconds: REST_LIMITS.fallback,
+  transitionRestEnabled: true,
+  autoFinishMinutes: null,
+  goal: null,
+  experience: null,
+};
 
 /**
  * Серверна обгортка для layout: створює promise налаштувань (без await,
@@ -17,6 +24,9 @@ export function UserPreferences({ children }: { children: ReactNode }) {
       unit: user.unit,
       minRestSeconds: user.minRestSeconds,
       transitionRestEnabled: user.transitionRestEnabled,
+      autoFinishMinutes: user.autoFinishMinutes,
+      goal: user.goal,
+      experience: user.experience,
     }),
     () => FALLBACK,
   );

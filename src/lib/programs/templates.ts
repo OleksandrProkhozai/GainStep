@@ -13,10 +13,16 @@ export const TEMPLATE_IDS = {
 /**
  * Рекомендований шаблон за досвідом:
  * beginner → Full Body, intermediate → Upper / Lower, advanced → Push Pull Legs.
- * Рівня advanced поки немає в enum experience_level — гілка на майбутнє.
+ * Ціль шаблон не змінює: при копіюванні шаблону діапазони й відпочинок
+ * однаково адаптуються під неї (goal-profile.ts). Параметр — щоб правило
+ * лишалося в одному місці, якщо ціль колись почне впливати і на вибір.
  * Невідомий або порожній досвід → null (нічого не рекомендуємо).
  */
-export function recommendTemplateId(experience: string | null | undefined): string | null {
+export function recommendTemplateId(
+  experience: string | null | undefined,
+  goal?: string | null,
+): string | null {
+  void goal;
   switch (experience) {
     case "beginner":
       return TEMPLATE_IDS.fullBody;

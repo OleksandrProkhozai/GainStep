@@ -107,6 +107,7 @@ export type Database = {
         Row: {
           active_gym_id: string | null
           active_program_id: string | null
+          auto_finish_minutes: number | null
           created_at: string
           display_name: string | null
           experience: Database["public"]["Enums"]["experience_level"] | null
@@ -122,6 +123,7 @@ export type Database = {
         Insert: {
           active_gym_id?: string | null
           active_program_id?: string | null
+          auto_finish_minutes?: number | null
           created_at?: string
           display_name?: string | null
           experience?: Database["public"]["Enums"]["experience_level"] | null
@@ -137,6 +139,7 @@ export type Database = {
         Update: {
           active_gym_id?: string | null
           active_program_id?: string | null
+          auto_finish_minutes?: number | null
           created_at?: string
           display_name?: string | null
           experience?: Database["public"]["Enums"]["experience_level"] | null
@@ -355,11 +358,13 @@ export type Database = {
       }
       workouts: {
         Row: {
+          auto_finished: boolean
           created_at: string
           exercise_plan: Json | null
           finished_at: string | null
           gym_id: string | null
           id: string
+          last_activity_at: string | null
           name: string
           notes: string | null
           program_day_id: string | null
@@ -368,11 +373,13 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          auto_finished?: boolean
           created_at?: string
           exercise_plan?: Json | null
           finished_at?: string | null
           gym_id?: string | null
           id?: string
+          last_activity_at?: string | null
           name: string
           notes?: string | null
           program_day_id?: string | null
@@ -381,11 +388,13 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          auto_finished?: boolean
           created_at?: string
           exercise_plan?: Json | null
           finished_at?: string | null
           gym_id?: string | null
           id?: string
+          last_activity_at?: string | null
           name?: string
           notes?: string | null
           program_day_id?: string | null
@@ -423,12 +432,17 @@ export type Database = {
         Args: never
         Returns: undefined
       }
+      finish_stale_workouts: {
+        Args: never
+        Returns: number
+      }
       save_program: {
         Args: { p_program_id: string; p_payload: Json }
         Returns: undefined
       }
       save_workout_sets: {
         Args: {
+          p_finished_at?: string
           p_notes: string
           p_sets: Json
           p_started_at: string
@@ -445,7 +459,7 @@ export type Database = {
         | "cable"
         | "bodyweight"
         | "kettlebell"
-      experience_level: "beginner" | "intermediate"
+      experience_level: "beginner" | "intermediate" | "advanced"
       muscle_group:
         | "chest"
         | "back"

@@ -22,7 +22,9 @@ describe("profilePatchSchema (updateProfile)", () => {
   });
 
   it("значення enum-ів і unit", () => {
-    expect(profilePatchSchema.safeParse({ experience: "advanced" }).success).toBe(false);
+    // "advanced" («Профі») — тепер валідний рівень (міграція experience_advanced).
+    expect(profilePatchSchema.safeParse({ experience: "advanced" }).success).toBe(true);
+    expect(profilePatchSchema.safeParse({ experience: "expert" }).success).toBe(false);
     expect(profilePatchSchema.safeParse({ goal: "fitness" }).success).toBe(false);
     expect(profilePatchSchema.safeParse({ unit: "stone" }).success).toBe(false);
   });

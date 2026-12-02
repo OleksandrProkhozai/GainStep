@@ -13,8 +13,11 @@
  */
 
 import {
+  awaitingConfirmation,
   isFailedSession,
   isPureBodyweight,
+  isStackEquipment,
+  sessionsToConfirm,
   shortfallSets,
   withCompletedSets,
   workingSets,
@@ -75,6 +78,12 @@ const TEXT: Record<Lang, {
   bodyweight: (p: Pick<Parts, "repMax">) => string;
   last: (p: Parts) => string;
   increase: (p: Parts) => string;
+  /** «Профі»: верхня межа N тренувань поспіль. */
+  increaseConfirmed: (p: Parts & { sessions: number }) => string;
+  /** Початківець: подвійний крок для базової вправи на ноги. */
+  beginnerDouble: string;
+  /** «Профі»: верхню межу взято вперше — ще одне тренування до збільшення. */
+  awaitConfirm: (p: Parts) => string;
   deload: (p: Parts) => string;
   failedOnce: (p: Parts) => string;
   singleShortfall: (p: Parts) => string;
@@ -88,6 +97,11 @@ const TEXT: Record<Lang, {
     bodyweight: (p) => `Вправа з власною вагою: вагу не додаємо — збільшуйте повторення до ${p.repMax} у всіх підходах.`,
     last: (p) => (p.date ? `Минулого разу (${p.date}): ${p.last}.` : `Минулого разу: ${p.last}.`),
     increase: (p) => `Ціль ${p.target} — усі підходи на верхній межі → ${p.delta}.`,
+    increaseConfirmed: (p) =>
+      `Ціль ${p.target} — усі підходи на верхній межі ${p.sessions} тренування поспіль → ${p.delta} (режим «Профі»).`,
+    beginnerDouble: "Початківець: базова вправа на ноги — подвійний крок ваги.",
+    awaitConfirm: (p) =>
+      `Верхня межа взята вперше — ще раз, і вага зросте (режим «Профі»). Поки та сама вага, ${p.weight}.`,
     deload: (p) => `Другий раз поспіль сильний недобір → розвантаження −10% → ${p.weight}.`,
     failedOnce: (p) =>
       `${p.failCount} ${ukSets(p.failCount)} по ${p.failReps} при мінімумі ${p.repMin} → та сама вага, ${p.weight}. Якщо повториться наступного разу, буде розвантаження.`,
@@ -104,6 +118,11 @@ const TEXT: Record<Lang, {
     bodyweight: (p) => `Bodyweight exercise: no weight is added — build up to ${p.repMax} reps on all sets.`,
     last: (p) => (p.date ? `Last time (${p.date}): ${p.last}.` : `Last time: ${p.last}.`),
     increase: (p) => `Target ${p.target} — all sets at the top of the range → ${p.delta}.`,
+    increaseConfirmed: (p) =>
+      `Target ${p.target} — all sets at the top of the range for ${p.sessions} sessions in a row → ${p.delta} (Advanced mode).`,
+    beginnerDouble: "Beginner: lower-body compound lift — double weight step.",
+    awaitConfirm: (p) =>
+      `Top of the range for the first time — hit it once more and the weight goes up (Advanced mode). Same weight for now, ${p.weight}.`,
     deload: (p) => `Big rep shortfall for the second session in a row → deload −10% → ${p.weight}.`,
     failedOnce: (p) =>
       `${p.failCount} ${p.failCount === 1 ? "set" : "sets"} of ${p.failReps} with a minimum of ${p.repMin} → same weight, ${p.weight}. If it happens again next time, it's a deload.`,
@@ -171,15 +190,22 @@ export function explainSuggestion(input: ExplainInput, suggestion: Suggestion, l
 
   let reason: string;
   switch (suggestion.action) {
-    case "increase":
-      reason = text.increase(parts);
+    case "increase": {
+      const sessions = sessionsToConfirm(input);
+      reason = sessions > 1 ? text.increaseConfirmed({ ...parts, sessions }) : text.increase(parts);
+      // Подвійний крок справді застосовано (вільна вага, множник > 1).
+      if (!isStackEquipment(input.equipment) && (input.incrementMultiplier ?? 1) > 1) {
+        reason = `${reason} ${text.beginnerDouble}`;
+      }
       break;
+    }
     case "deload":
       reason = text.deload(parts);
       break;
     default:
       // Попередження про розвантаження — лише після невдалого тренування.
-      if (isFailedSession(history[0], input.repMin, input.targetSets)) reason = text.failedOnce(parts);
+      if (awaitingConfirmation(input)) reason = text.awaitConfirm(parts);
+      else if (isFailedSession(history[0], input.repMin, input.targetSets)) reason = text.failedOnce(parts);
       else if (shortfall.length > 0) reason = text.singleShortfall(parts);
       else if (parts.shortBy > 0) reason = text.shortByFew(parts);
       else if (last.sets.length < input.targetSets && last.sets.every((s) => s.reps >= input.repMax))

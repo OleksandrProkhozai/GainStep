@@ -156,9 +156,19 @@ export function SuggestionBanner({
 
 // ───────────── Шапка: годинник і статус збереження ─────────────
 
-export function WorkoutClock({ startedAt, className }: { startedAt: number; className?: string }) {
+export function WorkoutClock({
+  startedAt,
+  stopAt = null,
+  className,
+}: {
+  startedAt: number;
+  /** Межа автозавершення, мс: після неї годинник не росте (тренування "забуте"). */
+  stopAt?: number | null;
+  className?: string;
+}) {
   const t = useTranslations("workout");
-  const now = useNow(1000);
+  const ticking = useNow(1000);
+  const now = stopAt !== null ? Math.min(ticking, stopAt) : ticking;
   return (
     <span className={cn("inline-flex items-center gap-2 font-heading font-extrabold tabular-nums", className)}>
       <Timer className="size-[0.9em] shrink-0" strokeWidth={2.25} aria-hidden />

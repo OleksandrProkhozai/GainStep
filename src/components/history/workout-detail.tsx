@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, Trophy } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { ExerciseThumb } from "@/components/exercises/exercise-thumb";
+import { AutoFinishedNote } from "@/components/workout/auto-finished-note";
 import type { HistoryWorkout } from "@/lib/history/derive";
 import { HISTORY_PATH } from "@/lib/history/url";
 import { exerciseName } from "@/lib/i18n/names";
@@ -54,6 +55,7 @@ export function WorkoutDetail({ workout, unit }: { workout: HistoryWorkout; unit
         <WorkoutHeaderActions workout={workout} />
         <WorkoutMenu workout={workout} />
       </header>
+      {workout.autoFinished && <AutoFinishedNote workoutId={workout.id} className="mt-3 md:justify-start" />}
 
       <dl className="mt-5 grid grid-cols-4 gap-2 md:gap-3">
         {stats.map((s) => (

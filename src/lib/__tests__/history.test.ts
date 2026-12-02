@@ -45,6 +45,7 @@ const meta = (exerciseId: string, name = exerciseId, nameUk: string | null = nul
 
 /** Мінімальне тренування для групування / фільтрів / підсумку. */
 const workout = (over: Partial<HistoryWorkout> & { id: string; dayKey: string }): HistoryWorkout => ({
+  autoFinished: false,
   name: "Push",
   programId: null,
   programDayId: null,
@@ -358,6 +359,7 @@ describe("editWorkoutSchema", () => {
     ],
     notes: "ok",
     startedAt: "2026-11-19T16:10:00.000Z",
+    finishedAt: "2026-11-19T17:20:00.000Z",
   };
 
   it("приймає коректні дані", () => {
@@ -393,6 +395,8 @@ describe("parseEditDraft", () => {
     notes: "  нотатка  ",
     date: "2026-11-19",
     time: "18:10",
+    finishDate: "2026-11-19",
+    finishTime: "19:20",
   });
   const set = (weight: string, reps: string, originalKg: number | null = null) => ({
     key: "k1",

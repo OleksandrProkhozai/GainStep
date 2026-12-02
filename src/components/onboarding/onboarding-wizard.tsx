@@ -7,6 +7,7 @@ import {
   BicepsFlexed,
   ChartNoAxesColumnIncreasing,
   Dumbbell,
+  Trophy,
   Loader2,
   Settings,
 } from "lucide-react";
@@ -60,6 +61,7 @@ const GOALS = ["strength", "hypertrophy"] as const;
 const LEVELS = [
   { value: "beginner", icon: BicepsFlexed },
   { value: "intermediate", icon: ChartNoAxesColumnIncreasing },
+  { value: "advanced", icon: Trophy },
 ] as const;
 
 /**
@@ -116,7 +118,7 @@ export function OnboardingWizard({
 
   // Рекомендований шаблон за досвідом; вибрати можна будь-який.
   const schedule = useScheduleText();
-  const recommendedId = recommendTemplateId(experience);
+  const recommendedId = recommendTemplateId(experience, goal);
   const programOptions = [
     ...templates.map((tpl) => ({
       id: tpl.id,
@@ -483,7 +485,7 @@ function LevelGroup({
       role="radiogroup"
       aria-label={label}
       onKeyDown={handleRadioKeys}
-      className={cn("grid grid-cols-2 gap-3 md:gap-4", className)}
+      className={cn("grid grid-cols-3 gap-2 sm:gap-3 md:gap-4", className)}
     >
       {LEVELS.map((level, index) => (
         <LevelCard

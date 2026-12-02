@@ -53,6 +53,18 @@ export interface ProgressionInput {
    * — реальна вага.
    */
   equipment?: string;
+  /**
+   * Множник кроку збільшення ваги (профіль досвіду: початківець — 2 для
+   * базових вправ на ноги). Діє лише на 'increase' і лише для вільної ваги:
+   * тренажер / блок завжди додає крок стеку. Розвантаження — без множника.
+   * За замовчуванням 1.
+   */
+  incrementMultiplier?: number;
+  /**
+   * Скільки останніх тренувань поспіль мають бути "усі підходи ≥ repMax",
+   * щоб вага зросла (профіль досвіду: «Профі» — 2). За замовчуванням 1.
+   */
+  confirmSessions?: number;
 }
 
 /** Тренажер або блок: стек плит, вага лише кратна кроку. */
@@ -184,6 +196,49 @@ export function isFailedSession(session: Session | undefined, repMin: number, ta
 }
 
 /**
+ * Тренування на верхній межі: робочих підходів не менше targetSets і в
+ * кожному reps ≥ repMax.
+ */
+export function allSetsAtTop(session: Session | undefined, repMax: number, targetSets: number): boolean {
+  const working = workingSets(session);
+  return working !== null && working.sets.length >= targetSets && working.sets.every((s) => s.reps >= repMax);
+}
+
+/** Скільки тренувань поспіль потрібно для збільшення (confirmSessions, не менше 1). */
+export function sessionsToConfirm(input: Pick<ProgressionInput, "confirmSessions">): number {
+  const n = input.confirmSessions ?? 1;
+  return Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1;
+}
+
+/**
+ * Крок збільшення ваги: increment × incrementMultiplier для вільної ваги,
+ * для тренажера / блока — завжди крок стеку (без множника).
+ */
+export function increaseStep(input: Pick<ProgressionInput, "increment" | "incrementMultiplier" | "equipment">): number {
+  const m = input.incrementMultiplier ?? 1;
+  if (m === 1 || isStackEquipment(input.equipment) || !Number.isFinite(m) || m <= 0) return input.increment;
+  return input.increment * m;
+}
+
+/** Чи `count` останніх тренувань поспіль — усі на верхній межі. */
+function topInARow(history: readonly Session[], repMax: number, targetSets: number, count: number): boolean {
+  if (history.length < count) return false;
+  return history.slice(0, count).every((s) => allSetsAtTop(s, repMax, targetSets));
+}
+
+/**
+ * Верхню межу взято в останньому тренуванні, але для збільшення потрібно
+ * більше тренувань поспіль (confirmSessions > 1) — вага поки та сама.
+ */
+export function awaitingConfirmation(input: ProgressionInput): boolean {
+  const need = sessionsToConfirm(input);
+  if (need <= 1) return false;
+  const history = withCompletedSets(input.history);
+  if (!allSetsAtTop(history[0], input.repMax, input.targetSets)) return false;
+  return !topInARow(history, input.repMax, input.targetSets, need);
+}
+
+/**
  * Чи DELOAD_SESSIONS останніх тренувань поспіль (від найновішого) — усі
  * невдалі. `history` — уже без пропущених тренувань (withCompletedSets).
  */
@@ -233,6 +288,8 @@ function formatKg(weight: number): string {
  * 1. Немає історії або в останньому тренуванні немає виконаних підходів → 'none'.
  * 2. Робоча вага w = максимальна вага серед виконаних підходів останнього тренування.
  * 3. Якщо робочих підходів ≥ targetSets і в кожному reps ≥ repMax → 'increase' (w + increment).
+ *    З confirmSessions = N умова має виконуватись у N останніх тренуваннях
+ *    поспіль; крок вільної ваги множиться на incrementMultiplier.
  * 4. Інакше, якщо DELOAD_SESSIONS останніх тренувань поспіль — невдалі
  *    (isFailedSession: ≥ min(DELOAD_MIN_FAILED_SETS, targetSets) робочих
  *    підходів з reps ≤ repMin − DELOAD_REP_SHORTFALL) → 'deload'
@@ -276,17 +333,20 @@ export function suggestNextWeight(input: ProgressionInput): Suggestion {
   // Крок 2. Робоча вага останнього тренування.
   const w = last.weight;
 
-  // Крок 3. Збільшення: усі цільові підходи виконано на верхній межі діапазону.
-  const allAtTop =
-    last.sets.length >= targetSets && last.sets.every((s) => s.reps >= repMax);
-  if (allAtTop) {
+  // Крок 3. Збільшення: усі цільові підходи виконано на верхній межі діапазону
+  // (з confirmSessions — у стількох останніх тренуваннях поспіль).
+  const confirm = sessionsToConfirm(input);
+  if (topInARow(history, repMax, targetSets, confirm)) {
     // Тренажер / блок — від кратного кроку знизу: 40 → 45, 12.5 → 15 (крок 5).
-    const weight = cleanFloat((snap ? gridFloor(w, increment) : w) + increment);
+    const weight = cleanFloat((snap ? gridFloor(w, increment) : w) + increaseStep(input));
     return {
       action: "increase",
       weight,
       delta: cleanFloat(weight - w),
-      reason: `All sets reached ${repMax} reps last time`,
+      reason:
+        confirm > 1
+          ? `All sets reached ${repMax} reps in the last ${confirm} sessions`
+          : `All sets reached ${repMax} reps last time`,
     };
   }
 
@@ -314,7 +374,9 @@ export function suggestNextWeight(input: ProgressionInput): Suggestion {
     action: "same",
     weight,
     delta: cleanFloat(weight - w),
-    reason: `Keep ${formatKg(weight)} kg until all sets reach ${repMax} reps`,
+    reason: awaitingConfirmation(input)
+      ? `Top of the range for the first time — repeat it to add weight`
+      : `Keep ${formatKg(weight)} kg until all sets reach ${repMax} reps`,
   };
 }
 

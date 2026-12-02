@@ -3,6 +3,8 @@
 import { redirect } from "next/navigation";
 import { getRequestLocale } from "@/i18n/locale";
 import { createClient } from "@/lib/supabase/server";
+import { adaptProgramToGoal } from "@/lib/training/adapt-program";
+import type { TrainingGoal } from "@/lib/training/goal-profile";
 import {
   onboardingSchema,
   toKg,
@@ -102,7 +104,7 @@ export async function completeOnboarding(
   // 4. Програма з шаблону (для Custom — без програми).
   let activeProgramId: string | null = null;
   if (templateId) {
-    const programId = await getOrCloneProgram(supabase, userId, templateId);
+    const programId = await getOrCloneProgram(supabase, userId, templateId, goal);
     if ("error" in programId) return programId;
     activeProgramId = programId.id;
   }
@@ -129,6 +131,8 @@ async function getOrCloneProgram(
   supabase: Supabase,
   userId: string,
   templateId: string,
+  /** Ціль — діапазони й відпочинок копії адаптуються під неї (goal-profile.ts). */
+  goal: TrainingGoal,
 ): Promise<{ id: string } | OnboardingResult> {
   // Програма вже клонована попередньою (невдалою) спробою?
   const { data: existing, error: existingError } = await supabase
@@ -166,5 +170,9 @@ async function getOrCloneProgram(
     console.error("onboarding: clone program", cloneError);
     return { error: "programSetupFailed" };
   }
+  // Значення шаблону → під ціль (один save_program). Не вдалося — програма
+  // однаково робоча зі значеннями шаблону, онбординг не зупиняємо.
+  const adapted = await adaptProgramToGoal(supabase, userId, newId, goal);
+  if (!adapted.ok) console.error("onboarding: adapt program", adapted.error);
   return { id: newId };
 }

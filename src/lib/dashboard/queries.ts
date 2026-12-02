@@ -2,23 +2,29 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { localizedName } from "@/lib/i18n/names";
 import { getTemplateNames, templateName } from "@/lib/programs/template-names";
 import { addDays, startOfWeek, toDayKey } from "@/lib/dates";
-import { epley1RM, sessionVolume } from "@/lib/metrics";
+import { sessionVolume } from "@/lib/metrics";
 import { isPureBodyweight, suggestNextWeight, type Suggestion } from "@/lib/progression";
 import { progressionIncrementKg, type WeightUnit } from "@/lib/units";
 import { listMyPrograms } from "@/lib/programs/active";
 import { loadSessionData, scopeSessions } from "@/lib/workout/queries";
+import { groupSessionRows } from "@/lib/workout/history";
+import { ADDED_EXERCISE_DEFAULTS } from "@/lib/workout/types";
+import { progressionTuning, type ExperienceLevel } from "@/lib/training/experience-profile";
 import { activeScope, findGym, loadGyms } from "@/lib/gyms/queries";
-import { exerciseIncrement, splitByGym, type GymScope } from "@/lib/gyms/rules";
+import { defaultGym, exerciseIncrement, sessionsForGym, splitByGym, type Gym, type GymScope } from "@/lib/gyms/rules";
 import { countPRExercisesInWorkouts, type ExerciseSession } from "@/lib/workout/records";
+import { getAllCompletedSets } from "@/lib/progress/queries";
+import { buildExerciseHistories, type ProgressSet } from "@/lib/progress/derive";
+import { PERIOD_DAYS, type TopExerciseInput } from "./progress-card";
+import { finishStaleWorkouts } from "@/lib/workout/auto-finish-server";
 import type { Database } from "@/types/database.types";
 
 type Client = SupabaseClient<Database>;
 
-export type ProgressPoint = {
-  /** Початок тренування, ISO. */
-  date: string;
-  /** Найкраща оцінка 1ПМ за тренування, кг. */
-  oneRmKg: number;
+/** Вправа для картки "Ваш прогрес": історія за рік + рекомендація на наступне тренування. */
+export type ProgressExercise = TopExerciseInput & {
+  /** suggestNextWeight для активного залу; null — рекомендації немає. */
+  next: Pick<Suggestion, "action" | "weight"> | null;
 };
 
 /** Рекомендація алгоритму для вправи сьогоднішнього дня (картка "Smart progression"). */
@@ -45,13 +51,14 @@ export type DashboardData = {
   /** Вправи сьогоднішнього дня з рекомендацією (без 'none'), у порядку дня. */
   smartProgression: SmartSuggestion[];
   streakWeeks: number;
-  progress: { exerciseName: string; points: ProgressPoint[] } | null;
+  /** Вправи з вагою за останній рік; топ за періодом рахує клієнт (topExercises). */
+  progressExercises: ProgressExercise[];
 };
 
 /** Скільки завершених тренувань читаємо для "сьогоднішнього дня" і серії. */
 const RECENT_WORKOUTS_LIMIT = 500;
 /** Графік показує максимум рік. */
-const PROGRESS_DAYS = 366;
+const PROGRESS_DAYS = PERIOD_DAYS["1Y"];
 
 /**
  * Усі дані дашборду, без N+1:
@@ -68,7 +75,11 @@ export async function getDashboardData(
   locale = "en",
   /** Одиниці користувача — крок прогресії (lb: 5 lb). */
   unit: WeightUnit = "kg",
+  /** Досвід користувача — профіль прогресії рекомендацій. */
+  experience?: ExperienceLevel | null,
 ): Promise<DashboardData> {
+  // Забуте тренування завершується до пошуку активного (банер "Continue workout").
+  await finishStaleWorkouts(supabase, userId, now.getTime());
   const [profileRes, workoutsRes, activeRes, templateNames, myPrograms, gymCtx] = await Promise.all([
     supabase
       .from("profiles")
@@ -77,7 +88,7 @@ export async function getDashboardData(
            id, name,
            program_days ( id, name, position,
              program_exercises ( position, exercise_id, target_sets, rep_min, rep_max,
-               exercises ( name, name_uk, weight_increment, muscle_group, equipment ) )
+               exercises ( name, name_uk, weight_increment, muscle_group, equipment, is_compound ) )
            )
          )`,
       )
@@ -132,11 +143,10 @@ export async function getDashboardData(
   }
   const streakWeeks = countWeekStreak(weeksWithWorkouts, currentWeek);
 
-  // --- Вправи сьогоднішнього дня; для графіка — позиція 0
+  // --- Вправи сьогоднішнього дня
   const todayExercises = [...(todayDay?.program_exercises ?? [])].sort(
     (a, b) => a.position - b.position,
   );
-  const firstExercise = todayExercises[0];
   const progressSince = new Date(
     now.getTime() - PROGRESS_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
@@ -150,16 +160,11 @@ export async function getDashboardData(
       const data = await loadSessionData(supabase, [...ids]);
       return { weekSets, data };
     }),
-    firstExercise
-      ? getProgressPoints(supabase, firstExercise.exercise_id, progressSince).then(
-          (points) => ({
-            exerciseName: firstExercise.exercises ? localizedName(firstExercise.exercises, locale) : "—",
-            points,
-          }),
+    workouts.length > 0
+      ? getAllCompletedSets(supabase, userId, locale, defaultGym(gymCtx.gyms)?.id ?? null, progressSince).then(
+          (sets) => buildProgressExercises(sets, programRepRanges(days), scope, gym, unit, experience),
         )
-      : workouts.length > 0
-        ? getMostFrequentExerciseProgress(supabase, progressSince, locale)
-        : Promise.resolve(null),
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -188,12 +193,17 @@ export async function getDashboardData(
           gym,
         ),
         equipment: pe.exercises?.equipment,
+        ...progressionTuning(experience, {
+          isCompound: pe.exercises?.is_compound,
+          muscleGroup: pe.exercises?.muscle_group,
+          name: pe.exercises?.name,
+        }),
       })),
       scopeSessions(weekData.data, scope),
       unit,
     ),
     streakWeeks,
-    progress,
+    progressExercises: progress,
   };
 }
 
@@ -262,6 +272,9 @@ export function buildSmartProgression(
     increment: number;
     /** Обладнання вправи — тренажер / блок прив'язується до сітки кроку. */
     equipment?: string;
+    /** Профіль досвіду (experience-profile.ts); немає — за замовчуванням. */
+    incrementMultiplier?: number;
+    confirmSessions?: number;
   }[],
   sessions: Map<string, ExerciseSession[]>,
   unit: WeightUnit = "kg",
@@ -281,6 +294,8 @@ export function buildSmartProgression(
       targetSets: ex.targetSets,
       increment: progressionIncrementKg(ex.increment, unit),
       equipment: ex.equipment,
+      ...(ex.incrementMultiplier !== undefined && { incrementMultiplier: ex.incrementMultiplier }),
+      ...(ex.confirmSessions !== undefined && { confirmSessions: ex.confirmSessions }),
     });
     if (suggestion.action === "none") continue;
     result.push({
@@ -312,68 +327,92 @@ async function getWeekSets(supabase: Client, workoutIds: string[]) {
   }));
 }
 
-/** Найкраща оцінка 1ПМ вправи за кожне завершене тренування, від старих до нових. */
-async function getProgressPoints(
-  supabase: Client,
-  exerciseId: string,
-  since: string,
-): Promise<ProgressPoint[]> {
-  const { data, error } = await supabase
-    .from("workout_sets")
-    .select("weight, reps, workout_id, workouts!inner ( started_at, status )")
-    .eq("exercise_id", exerciseId)
-    .eq("is_completed", true)
-    .eq("workouts.status", "completed")
-    .gte("workouts.started_at", since)
-    .limit(1000);
-  if (error) throw error;
+type RepRange = { repMin: number; repMax: number; targetSets: number };
 
-  const best = new Map<string, ProgressPoint>();
-  for (const s of data) {
-    const oneRmKg = epley1RM(s.weight, s.reps);
-    const current = best.get(s.workout_id);
-    if (!current || oneRmKg > current.oneRmKg) {
-      best.set(s.workout_id, { date: s.workouts.started_at, oneRmKg });
+/** Діапазони повторень вправ активної програми (перша поява вправи). */
+function programRepRanges(
+  days: readonly { program_exercises: readonly { exercise_id: string; rep_min: number; rep_max: number; target_sets: number }[] }[],
+): Map<string, RepRange> {
+  const ranges = new Map<string, RepRange>();
+  for (const day of days) {
+    for (const pe of day.program_exercises) {
+      if (!ranges.has(pe.exercise_id)) {
+        ranges.set(pe.exercise_id, { repMin: pe.rep_min, repMax: pe.rep_max, targetSets: pe.target_sets });
+      }
     }
   }
-  return [...best.values()]
-    .filter((p) => p.oneRmKg > 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
+  return ranges;
 }
 
-/** Запасний варіант: вправа, що трапляється в найбільшій кількості тренувань. */
-async function getMostFrequentExerciseProgress(supabase: Client, since: string, locale: string) {
-  const { data, error } = await supabase
-    .from("workout_sets")
-    .select("exercise_id, workout_id, exercises ( name, name_uk ), workouts!inner ( status, started_at )")
-    .eq("is_completed", true)
-    .eq("workouts.status", "completed")
-    .gte("workouts.started_at", since)
-    .limit(1000);
-  if (error) throw error;
+/**
+ * Вправи картки "Ваш прогрес": історія 1ПМ по тренуваннях (buildExerciseHistories,
+ * вправи без ваги відкинуто) і рекомендація на наступне тренування — тим самим
+ * алгоритмом, що й "Smart progression" (діапазон з програми або типовий).
+ */
+export function buildProgressExercises(
+  sets: readonly ProgressSet[],
+  ranges: ReadonlyMap<string, RepRange>,
+  scope: GymScope | null,
+  gym: Pick<Gym, "machineIncrement"> | null,
+  unit: WeightUnit = "kg",
+  experience?: ExperienceLevel | null,
+): ProgressExercise[] {
+  const histories = buildExerciseHistories(sets);
+  if (histories.length === 0) return [];
 
-  const workoutsByExercise = new Map<string, { name: string; ids: Set<string> }>();
-  for (const s of data) {
-    let entry = workoutsByExercise.get(s.exercise_id);
-    if (!entry) {
-      entry = { name: s.exercises ? localizedName(s.exercises, locale) : "—", ids: new Set() };
-      workoutsByExercise.set(s.exercise_id, entry);
-    }
-    entry.ids.add(s.workout_id);
-  }
+  // Підходи → тренування кожної вправи (від найновішого) для suggestNextWeight.
+  const meta = new Map<string, { equipment?: string; increment: number }>();
+  const grouped = groupSessionRows(
+    sets.map((s, i) => {
+      if (!meta.has(s.exerciseId)) {
+        meta.set(s.exerciseId, { equipment: s.equipment, increment: s.weightIncrement ?? 2.5 });
+      }
+      return {
+        exerciseId: s.exerciseId,
+        workoutId: s.workoutId,
+        startedAt: s.startedAt,
+        gymId: s.gymId,
+        setNumber: i,
+        weight: s.weight,
+        reps: s.reps,
+        isCompleted: true,
+      };
+    }),
+  );
+  const sessions = new Map<string, ExerciseSession[]>();
+  for (const [id, list] of grouped) sessions.set(id, sessionsForGym(list, meta.get(id)?.equipment, scope));
 
-  let topId: string | null = null;
-  let topCount = 0;
-  for (const [id, entry] of workoutsByExercise) {
-    if (entry.ids.size > topCount) {
-      topId = id;
-      topCount = entry.ids.size;
-    }
-  }
-  if (!topId) return null;
+  const suggestions = buildSmartProgression(
+    histories.map((h) => {
+      const range = ranges.get(h.id) ?? ADDED_EXERCISE_DEFAULTS;
+      const m = meta.get(h.id);
+      return {
+        exerciseId: h.id,
+        name: h.name,
+        repMin: range.repMin,
+        repMax: range.repMax,
+        targetSets: range.targetSets,
+        increment: exerciseIncrement({ equipment: m?.equipment, weightIncrement: m?.increment ?? 2.5 }, gym),
+        equipment: m?.equipment,
+        ...progressionTuning(experience, { isCompound: h.isCompound, muscleGroup: h.muscleGroup, name: h.name }),
+      };
+    }),
+    sessions,
+    unit,
+  );
+  const next = new Map(suggestions.map((s) => [s.exerciseId, s.suggestion]));
 
-  return {
-    exerciseName: workoutsByExercise.get(topId)!.name,
-    points: await getProgressPoints(supabase, topId, since),
-  };
+  return histories.map((h) => {
+    const suggestion = next.get(h.id);
+    return {
+      id: h.id,
+      name: h.name,
+      muscleGroup: h.muscleGroup,
+      isCompound: h.isCompound,
+      imagePath: h.imagePath,
+      custom: h.custom,
+      sessions: h.sessions,
+      next: suggestion ? { action: suggestion.action, weight: suggestion.weight } : null,
+    };
+  });
 }

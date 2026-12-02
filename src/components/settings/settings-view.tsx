@@ -43,7 +43,12 @@ import {
 import { unitLabel, type WeightUnit } from "@/lib/units";
 import { cn } from "@/lib/utils";
 import { purgeOtherWorkouts } from "@/lib/workout/store";
+import { AUTO_FINISH_OPTIONS, type AutoFinishMinutes } from "@/lib/workout/auto-finish";
 import { GymsCard } from "@/components/gyms/gyms-card";
+import { adaptActiveProgramToGoal } from "@/lib/programs/actions";
+import { formatScheme } from "@/lib/programs/draft";
+import { goalChanges, type GoalChange, type ProgramTargets } from "@/lib/training/goal-profile";
+import type { ActiveProgramTargets, GoalPreviewRow } from "@/lib/training/adapt-program";
 import type { Gym } from "@/lib/gyms/rules";
 
 export interface SettingsInitial {
@@ -56,10 +61,14 @@ export interface SettingsInitial {
   minRestSeconds: number;
   /** "Довший відпочинок між вправами". */
   transitionRestEnabled: boolean;
+  /** Автозавершення тренування, хв; null — вимкнено. */
+  autoFinishMinutes: AutoFinishMinutes | null;
   /** Поточна мова інтерфейсу (профіль / cookie / Accept-Language). */
   locale: Locale;
   /** Зали користувача, активний зал і кількість тренувань кожного. */
   gyms: { gyms: Gym[]; activeId: string | null; workoutCounts: Record<string, number> };
+  /** Активна програма з параметрами вправ — діалог "Адаптувати під ціль"; null — немає. */
+  activeProgram: ActiveProgramTargets | null;
 }
 
 const NAME_DEBOUNCE = 800;
@@ -206,11 +215,16 @@ function Segmented<T extends string>({
   options,
   value,
   onChange,
+  dense = false,
+  describedBy,
 }: {
   labelId: string;
   options: readonly { value: T; label: string }[];
   value: T | null;
   onChange: (value: T) => void;
+  /** Багато коротких варіантів (5 на 375px) — менші відступи й шрифт. */
+  dense?: boolean;
+  describedBy?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = options.findIndex((o) => o.value === value);
@@ -222,7 +236,12 @@ function Segmented<T extends string>({
   };
 
   return (
-    <div role="radiogroup" aria-labelledby={labelId} className="flex w-full gap-1 rounded-full bg-muted p-1">
+    <div
+      role="radiogroup"
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      className="flex w-full gap-1 rounded-full bg-muted p-1"
+    >
       {options.map((o, i) => {
         const active = o.value === value;
         return (
@@ -246,7 +265,9 @@ function Segmented<T extends string>({
               }
             }}
             className={cn(
-              "h-10 min-w-0 flex-1 truncate rounded-full px-3 text-sm font-semibold transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
+              "h-10 min-w-0 truncate rounded-full font-semibold transition focus-visible:ring-3 focus-visible:ring-primary/40 focus-visible:outline-none",
+              // Щільний режим: ширина за вмістом ("Вимкнено" ширше за "30 хв") — 5 варіантів уміщаються на 375px.
+              dense ? "flex-auto px-1.5 text-xs sm:text-[13px]" : "flex-1 px-3 text-sm",
               active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -265,7 +286,16 @@ function ProfileCard({ initial }: { initial: SettingsInitial }) {
   const te = useTranslations("common.enums");
   const errorText = useErrorText();
   const { status, save } = useProfileSaver();
-  const ids = { name: useId(), email: useId(), experience: useId(), goal: useId() };
+  const ids = {
+    name: useId(),
+    email: useId(),
+    experience: useId(),
+    experienceHint: useId(),
+    goal: useId(),
+    goalHint: useId(),
+  };
+  // Діалог "Адаптувати активну програму" після зміни цілі (знімок змін на момент відкриття).
+  const [adapt, setAdapt] = useState<{ goal: Goal; changes: GoalChange<GoalPreviewRow>[] } | null>(null);
 
   const [name, setName] = useState(initial.displayName ?? "");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -301,8 +331,15 @@ function ProfileCard({ initial }: { initial: SettingsInitial }) {
       void save({ experience: next as Experience }, () => setExperience(prev));
     } else {
       const prev = goal;
-      setGoal(next as Goal);
-      void save({ goal: next as Goal }, () => setGoal(prev));
+      const nextGoal = next as Goal;
+      setGoal(nextGoal);
+      void save({ goal: nextGoal }, () => setGoal(prev)).then((ok) => {
+        // Нові вправи вже отримують параметри цілі; активну програму — лише за згодою.
+        const program = initial.activeProgram;
+        if (!ok || !program) return;
+        const changes = goalChanges(program.rows, nextGoal);
+        if (changes.length > 0) setAdapt({ goal: nextGoal, changes });
+      });
     }
   };
 
@@ -348,22 +385,47 @@ function ProfileCard({ initial }: { initial: SettingsInitial }) {
         </div>
       </div>
 
-      <Row label={t("experience")} labelId={ids.experience}>
+      <Row
+        label={t("experience")}
+        labelId={ids.experience}
+        hint={
+          <p id={ids.experienceHint} className="mt-1.5 px-1 text-xs text-muted-foreground">
+            {t("experienceHint")}
+          </p>
+        }
+      >
         <Segmented
           labelId={ids.experience}
+          describedBy={ids.experienceHint}
           options={EXPERIENCES.map((v) => ({ value: v, label: te(`experience.${v}`) }))}
           value={experience}
           onChange={(v) => pick("experience", v)}
         />
       </Row>
-      <Row label={t("goal")} labelId={ids.goal}>
+      <Row
+        label={t("goal")}
+        labelId={ids.goal}
+        hint={
+          <p id={ids.goalHint} className="mt-1.5 px-1 text-xs text-muted-foreground">
+            {t("goalHint")}
+          </p>
+        }
+      >
         <Segmented
           labelId={ids.goal}
+          describedBy={ids.goalHint}
           options={GOALS.map((v) => ({ value: v, label: te(`goal.${v}`) }))}
           value={goal}
           onChange={(v) => pick("goal", v)}
         />
       </Row>
+      {initial.activeProgram && (
+        <GoalAdaptDialog
+          programName={initial.activeProgram.name}
+          state={adapt}
+          onClose={() => setAdapt(null)}
+        />
+      )}
     </SettingsCard>
   );
 }
@@ -371,11 +433,23 @@ function ProfileCard({ initial }: { initial: SettingsInitial }) {
 // ───────────── Preferences ─────────────
 
 
+/** Значення сегмента автозавершення: хвилини або "off". */
+type AutoFinishValue = `${AutoFinishMinutes}` | "off";
+
 function PreferencesCard({ initial }: { initial: SettingsInitial }) {
   const t = useTranslations("settings.preferences");
   const { status, save } = useProfileSaver();
-  const ids = { unit: useId(), rest: useId(), language: useId(), transition: useId(), transitionHint: useId() };
+  const ids = {
+    unit: useId(),
+    rest: useId(),
+    language: useId(),
+    transition: useId(),
+    transitionHint: useId(),
+    autoFinish: useId(),
+    autoFinishHint: useId(),
+  };
   const [transition, setTransition] = useState(initial.transitionRestEnabled);
+  const [autoFinish, setAutoFinish] = useState<AutoFinishMinutes | null>(initial.autoFinishMinutes);
   const [locale, setLocale] = useState<Locale>(initial.locale);
 
   const [unit, setUnit] = useState<WeightUnit>(initial.unit);
@@ -408,6 +482,14 @@ function PreferencesCard({ initial }: { initial: SettingsInitial }) {
     const prev = transition;
     setTransition(next);
     void save({ transitionRestEnabled: next }, () => setTransition(prev));
+  };
+
+  /** Автозавершення — автозбереження з відкатом при помилці. */
+  const changeAutoFinish = (next: AutoFinishValue) => {
+    const prev = autoFinish;
+    const minutes = next === "off" ? null : (Number(next) as AutoFinishMinutes);
+    setAutoFinish(minutes);
+    void save({ autoFinishMinutes: minutes }, () => setAutoFinish(prev));
   };
 
   const changeRest = (direction: 1 | -1) => {
@@ -492,6 +574,27 @@ function PreferencesCard({ initial }: { initial: SettingsInitial }) {
           aria-describedby={ids.transitionHint}
         />
       </div>
+      <Row
+        label={t("autoFinish")}
+        labelId={ids.autoFinish}
+        hint={
+          <p id={ids.autoFinishHint} className="mt-1.5 px-1 text-xs text-muted-foreground">
+            {t("autoFinishHint")}
+          </p>
+        }
+      >
+        <Segmented
+          dense
+          labelId={ids.autoFinish}
+          describedBy={ids.autoFinishHint}
+          options={[
+            ...AUTO_FINISH_OPTIONS.map((m) => ({ value: String(m) as AutoFinishValue, label: t(`autoFinishOptions.${m}`) })),
+            { value: "off" as const, label: t("autoFinishOptions.off") },
+          ]}
+          value={autoFinish === null ? "off" : (String(autoFinish) as AutoFinishValue)}
+          onChange={changeAutoFinish}
+        />
+      </Row>
     </SettingsCard>
   );
 }
@@ -564,6 +667,98 @@ function AccountCard({ email }: { email: string | null }) {
 // ───────────── Delete account ─────────────
 
 const CONFIRM_WORD = "DELETE";
+
+/** Скільки змін показувати в діалозі адаптації; решта — "+ ще N вправ". */
+const ADAPT_PREVIEW_ROWS = 5;
+
+/** "Жим штанги лежачи: 3 × 8–12 → 4 × 3–6, відпочинок 2:00 → 3:00". */
+function changeText(
+  change: GoalChange<GoalPreviewRow>,
+  restText: (from: string, to: string) => string,
+): string {
+  const scheme = (x: ProgramTargets) => formatScheme({ targetSets: x.target_sets, repMin: x.rep_min, repMax: x.rep_max });
+  const parts: string[] = [];
+  if (scheme(change.from) !== scheme(change.to)) parts.push(`${scheme(change.from)} → ${scheme(change.to)}`);
+  if (change.from.rest_seconds !== change.to.rest_seconds) {
+    parts.push(restText(formatRest(change.from.rest_seconds), formatRest(change.to.rest_seconds)));
+  }
+  return `${change.row.name}: ${parts.join(", ")}`;
+}
+
+/**
+ * "Адаптувати активну програму «…» під ціль «Сила»?" — перелік змін (до 5
+ * рядків) і дві дії: застосувати (один save_program) або лишити програму
+ * як є (ціль діє лише на нові вправи).
+ */
+function GoalAdaptDialog({
+  programName,
+  state,
+  onClose,
+}: {
+  programName: string;
+  state: { goal: Goal; changes: GoalChange<GoalPreviewRow>[] } | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations("settings.goalAdapt");
+  const te = useTranslations("common.enums.goal");
+  const errorText = useErrorText();
+  const router = useRouter();
+  const online = useOnline();
+  const [pending, startTransition] = useTransition();
+  const changes = state?.changes ?? [];
+  const shown = changes.slice(0, ADAPT_PREVIEW_ROWS);
+  const more = changes.length - shown.length;
+
+  const apply = () =>
+    startTransition(async () => {
+      let result: Awaited<ReturnType<typeof adaptActiveProgramToGoal>>;
+      try {
+        result = await adaptActiveProgramToGoal();
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(errorText("programSaveFailed"));
+        return;
+      }
+      if (!result.ok) {
+        toast.error(errorText(result.error));
+        return;
+      }
+      toast.success(t("applied", { program: programName }));
+      onClose();
+      router.refresh();
+    });
+
+  return (
+    <AlertDialog open={state !== null} onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("title", { program: programName, goal: state ? te(state.goal) : "" })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{t("description")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="space-y-1.5 rounded-2xl bg-foreground/4 px-4 py-3 text-sm">
+          {shown.map((c) => (
+            <li key={c.row.key} className="leading-snug [overflow-wrap:anywhere]">
+              {changeText(c, (from, to) => t("rest", { from, to }))}
+            </li>
+          ))}
+          {more > 0 && <li className="font-medium text-muted-foreground">{t("more", { count: more })}</li>}
+        </ul>
+        <NeedsNetworkHint />
+        <AlertDialogFooter>
+          <AlertDialogCancel className={buttonVariants({ variant: "outline-pill" })} disabled={pending}>
+            {t("skip")}
+          </AlertDialogCancel>
+          <Button type="button" disabled={pending || !online} aria-busy={pending} onClick={apply}>
+            {pending && <Loader2 className="animate-spin" aria-hidden />}
+            {t("apply")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("settings.deleteAccount");

@@ -33,7 +33,7 @@ const pill =
 /** Телефон без жодної вправи (вільне тренування): шапка з назвою, час і "Додати вправу". */
 function MobileEmpty() {
   const t = useTranslations("workout");
-  const { name, startedAt } = useScreen();
+  const { name, startedAt, clockStopAt } = useScreen();
   return (
     <div className="flex min-h-dvh min-w-0 flex-col overflow-x-clip">
       <header className="sticky top-0 z-30 grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1 border-b border-foreground/5 bg-background/90 pt-[calc(env(safe-area-inset-top)+0.5rem)] pr-[calc(env(safe-area-inset-right)+0.5rem)] pb-2 pl-[calc(env(safe-area-inset-left)+0.5rem)] backdrop-blur-xl">
@@ -52,7 +52,7 @@ function MobileEmpty() {
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col pt-4 pr-[calc(env(safe-area-inset-right)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pl-[calc(env(safe-area-inset-left)+1rem)]">
-        <WorkoutClock startedAt={startedAt} className="text-2xl" />
+        <WorkoutClock startedAt={startedAt} stopAt={clockStopAt} className="text-2xl" />
         <EmptyWorkout className="mt-6" />
       </main>
     </div>
@@ -71,7 +71,7 @@ export function MobileView({
   const locale = useLocale();
   const fmt = useWeightFormat();
   const current = useCurrentExercise();
-  const { name, startedAt, requestFinish, openAddExercise } = useScreen();
+  const { name, startedAt, clockStopAt, requestFinish, openAddExercise } = useScreen();
   const goTo = useWorkout((s) => s.goTo);
   const addSet = useWorkout((s) => s.addSet);
   const resting = useRestActive();
@@ -119,7 +119,7 @@ export function MobileView({
         )}
       >
         <div className="flex min-w-0 items-center justify-between gap-3">
-          <WorkoutClock startedAt={startedAt} className="text-2xl" />
+          <WorkoutClock startedAt={startedAt} stopAt={clockStopAt} className="text-2xl" />
           <SaveStatus compact />
         </div>
 

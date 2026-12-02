@@ -3,6 +3,7 @@ import { LayoutGrid } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getProgramEditor, getProgramsList } from "@/lib/programs/queries";
+import { recommendTemplateId } from "@/lib/programs/templates";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { ActiveProgramProvider } from "./active-program";
@@ -48,7 +49,11 @@ export async function ProgramsWorkspace({
 
         <div className="lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[360px_minmax(0,1fr)] xl:gap-8">
           <aside aria-label={t("title")} className={cn(selectedId && "max-lg:hidden")}>
-            <ProgramList data={list} selectedId={editor?.program.id ?? null} />
+            <ProgramList
+              data={list}
+              selectedId={editor?.program.id ?? null}
+              recommendedTemplateId={recommendTemplateId(user.experience, user.goal)}
+            />
           </aside>
           <div className={cn("w-full min-w-0 lg:max-w-[880px]", !selectedId && "max-lg:hidden")}>
             {editor ? (
